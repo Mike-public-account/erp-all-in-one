@@ -1,0 +1,101 @@
+# Compiled class files
+*.class
+
+# Package files
+*.jar
+*.war
+*.ear
+*.zip
+*.tar.gz
+*.rar
+
+# Maven
+target/
+!**/src/main/**/target/
+!**/src/test/**/target/
+.mvn/
+!**.mvn/wrapper/maven-wrapper.jar
+!**.mvn/wrapper/maven-wrapper.properties
+
+# Gradle
+build/
+.gradle/
+!**.gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.project
+.classpath
+.settings/
+.vscode/
+!.vscode/extensions.json
+
+# Logs
+logs/
+*.log
+*.log.*
+*.out
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Node.js
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Database - 测试数据需要排除，建表语句和初始化数据保留
+*.bak
+*.dump
+test_data.sql
+
+# Configuration - Sensitive files
+erp-backend/src/main/resources/application.yaml
+erp-backend/src/main/resources/application-local.yaml
+erp-backend/src/main/resources/application-prod.yaml
+
+# Certificates
+*.pem
+*.key
+*.crt
+*.jks
+
+# Spring Boot
+spring-shell.log
+
+# Temporary files
+*.tmp
+*.temp
+.cache/
+
+# Backup files
+*.bak
+*.backup
+
+# Build artifacts
+*.o
+*.obj
+*.so
+
+# Test reports
+surefire-reports/
+failsafe-reports/
+junit-platform.properties
+
+# Docker
+docker-compose.override.yml
+
+# Environment variables
+.env
+.env.local
+.env.*.local
