@@ -4,7 +4,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { usePagination } from '@/composables/usePagination'
 import {
   pageWorkOrders, createWorkOrder, pickMaterial, finishWorkOrder,
-  cancelWorkOrder, batchCancelWorkOrders, exportWorkOrders, listBomByProduct
+  cancelWorkOrder, batchCancelWorkOrders, exportWorkOrders, getWorkOrder,
+  pagePendingWorkOrders
 } from '@/api/production'
 import { pageMaterials } from '@/api/base/material'
 import { pageWarehouses } from '@/api/base/warehouse'
@@ -54,7 +55,9 @@ function getDefaultForm() {
     warehouseId: null,
     planStartTime: null,
     planEndTime: null,
-    remark: ''
+    remark: '',
+    saleOrderId: null,
+    saleOrderNo: ''
   }
 }
 
@@ -74,9 +77,50 @@ async function handleSubmit() {
     ElMessage.success('新增成功')
     dialogVisible.value = false
     await loadData()
+  } catch (error) {
+    // 错误已在响应拦截器中弹出
   } finally {
     submitting.value = false
   }
+}
+
+// 从销售订单创建工单
+const saleOrderVisible = ref(false)
+const saleOrderLoading = ref(false)
+const saleOrderQuery = reactive({ orderNo: '' })
+const saleOrderList = ref([])
+const saleOrderPagination = reactive({ pageNum: 1, pageSize: 10, total: 0 })
+
+async function openSaleOrder() {
+  saleOrderVisible.value = true
+  saleOrderQuery.orderNo = ''
+  saleOrderPagination.pageNum = 1
+  await loadSaleOrderList()
+}
+
+async function loadSaleOrderList() {
+  saleOrderLoading.value = true
+  try {
+    const res = await pagePendingWorkOrders({ ...saleOrderPagination, ...saleOrderQuery })
+    saleOrderList.value = res?.records || []
+    saleOrderPagination.total = res?.total || 0
+  } finally {
+    saleOrderLoading.value = false
+  }
+}
+
+function selectSaleOrder(order) {
+  // 自动填充工单表单
+  const firstItem = order.itemList?.[0]
+  if (firstItem) {
+    form.productId = firstItem.materialId
+    form.planQty = firstItem.planQty
+  }
+  form.warehouseId = order.warehouseId
+  form.saleOrderId = order.id
+  form.saleOrderNo = order.orderNo
+  saleOrderVisible.value = false
+  dialogVisible.value = true
 }
 
 // 领料
@@ -85,29 +129,38 @@ const pickSubmitting = ref(false)
 const pickForm = reactive({ workOrderId: null, productId: null, itemList: [] })
 
 async function openPick(row) {
+  if (!row.id) {
+    ElMessage.warning('工单ID无效')
+    return
+  }
   pickForm.workOrderId = row.id
-  pickForm.productId = row.productId
   pickForm.itemList = []
   pickVisible.value = true
   try {
-    const bomList = await listBomByProduct(row.productId)
-    const list = Array.isArray(bomList) ? bomList : (bomList?.records || [])
-    pickForm.itemList = list.map((b) => ({
-      rawMaterialId: b.materialId,
-      materialName: productMap.value[b.materialId] || b.materialId,
-      qtyPerUnit: b.qtyPerUnit,
-      planQty: b.qtyPerUnit * row.planQty,
-      pickQty: null
+    // 调用工单详情接口，获取已预计算好的原料明细
+    const orderDetail = await getWorkOrder(row.id)
+    const materialList = orderDetail?.materialList || []
+    pickForm.itemList = materialList.map((m) => ({
+      rawMaterialId: m.rawMaterialId,
+      materialName: m.rawMaterialName || m.rawMaterialCode || '未知原料',
+      qtyPerUnit: null, // 不再需要，工单详情已包含计算好的数量
+      planQty: m.requireQty,
+      pickQty: m.pickQty && m.pickQty > 0 ? m.pickQty : null // 如果已有领料记录，显示已有数量
     }))
   } catch (e) {
-    ElMessage.warning('加载 BOM 失败，请手动填写')
-    pickForm.itemList = [{ rawMaterialId: null, materialName: '', qtyPerUnit: null, planQty: null, pickQty: null }]
+    ElMessage.warning('加载工单原料明细失败')
+    pickForm.itemList = []
   }
 }
 
 async function submitPick() {
-  if (pickForm.itemList.some((i) => !i.rawMaterialId || i.pickQty === null)) {
-    ElMessage.warning('请完整填写领料数量')
+  // 防御性校验：workOrderId 必须有效
+  if (!pickForm.workOrderId || pickForm.workOrderId === 'undefined') {
+    ElMessage.warning('工单ID无效')
+    return
+  }
+  if (pickForm.itemList.some((i) => !i.rawMaterialId || i.pickQty === null || i.pickQty <= 0)) {
+    ElMessage.warning('请完整填写领料数量，数量必须大于0')
     return
   }
   pickSubmitting.value = true
@@ -213,9 +266,10 @@ onMounted(() => {
       <div class="toolbar">
         <span class="title">生产工单</span>
         <div>
-          <el-button v-permission="'production:workorder:add'" type="primary" @click="openAdd"><el-icon><Plus /></el-icon> 新增</el-button>
-          <el-button v-permission="'production:workorder:cancel'" @click="handleBatchCancel">批量取消</el-button>
-          <el-button v-permission="'production:workorder:export'" @click="handleExport"><el-icon><Download /></el-icon> 导出</el-button>
+          <el-button v-permission="'production:workorder:add'" type="primary" @click="openAdd"><el-icon><Plus /></el-icon> 自主创建</el-button>
+          <el-button v-permission="'production:workorder:add'" type="success" @click="openSaleOrder"><el-icon><Plus /></el-icon> 从销售订单创建</el-button>
+          <el-button v-permission="'production:workorder:submit'" @click="handleBatchCancel">批量取消</el-button>
+          <el-button v-permission="'production:workorder:detail'" @click="handleExport"><el-icon><Download /></el-icon> 导出</el-button>
         </div>
       </div>
       <el-table v-loading="loading" :data="tableData" stripe @selection-change="handleSelectionChange">
@@ -236,11 +290,13 @@ onMounted(() => {
         <el-table-column prop="actualEndTime" label="实际完工" min-width="160" />
         <el-table-column prop="unitMaterialCost" label="单位成本" width="110" align="right" />
         <el-table-column prop="totalMaterialCost" label="总成本" width="110" align="right" />
-        <el-table-column label="操作" width="220" fixed="right">
+        <el-table-column label="操作" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.orderStatus === 1" v-permission="'production:workorder:pick'" link type="primary" @click="openPick(row)">领料</el-button>
-            <el-button v-if="row.orderStatus === 2" v-permission="'production:workorder:finish'" link type="success" @click="openFinish(row)">完工</el-button>
-            <el-button v-if="[1,2].includes(row.orderStatus)" v-permission="'production:workorder:cancel'" link type="danger" @click="handleCancel(row)">取消</el-button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap">
+              <el-button v-if="row.orderStatus === 1" v-permission="'production:workorder:start'" size="small" type="primary" @click="openPick(row)">领料</el-button>
+              <el-button v-if="row.orderStatus === 2" v-permission="'production:workorder:complete'" size="small" type="success" @click="openFinish(row)">完工</el-button>
+              <el-button v-if="[1,2].includes(row.orderStatus)" v-permission="'production:workorder:submit'" size="small" type="danger" @click="handleCancel(row)">取消</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -281,11 +337,49 @@ onMounted(() => {
         <el-form-item label="备注">
           <el-input v-model="form.remark" type="textarea" :rows="2" />
         </el-form-item>
+        <el-form-item v-if="form.saleOrderId" label="来源销售单">
+          <el-input :value="form.saleOrderNo" disabled style="width:100%" />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="handleSubmit">确定</el-button>
       </template>
+    </el-dialog>
+
+    <!-- 选择销售订单弹窗 -->
+    <el-dialog v-model="saleOrderVisible" title="选择销售订单" width="800px" destroy-on-close>
+      <el-form inline style="margin-bottom:12px">
+        <el-form-item label="订单号">
+          <el-input v-model="saleOrderQuery.orderNo" placeholder="订单编号" clearable style="width:200px" @keyup.enter="loadSaleOrderList" />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" @click="loadSaleOrderList">查询</el-button>
+        </el-form-item>
+      </el-form>
+      <el-table v-loading="saleOrderLoading" :data="saleOrderList" border size="small">
+        <el-table-column prop="orderNo" label="订单号" min-width="160" />
+        <el-table-column prop="customerName" label="客户" min-width="120" />
+        <el-table-column prop="warehouseName" label="仓库" width="120" />
+        <el-table-column prop="totalAmount" label="总金额" width="120" align="right" />
+        <el-table-column prop="workOrderStatusText" label="工单状态" width="120" />
+        <el-table-column prop="createTime" label="创建时间" min-width="160" />
+        <el-table-column label="操作" width="100">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="selectSaleOrder(row)">选择</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-pagination
+        class="pagination"
+        v-model:current-page="saleOrderPagination.pageNum"
+        v-model:page-size="saleOrderPagination.pageSize"
+        :total="saleOrderPagination.total"
+        :page-sizes="[10, 20, 50]"
+        layout="total, sizes, prev, pager, next, jumper"
+        @current-change="loadSaleOrderList"
+        @size-change="loadSaleOrderList"
+      />
     </el-dialog>
 
     <!-- 领料 -->
@@ -295,11 +389,10 @@ onMounted(() => {
       </el-alert>
       <el-table :data="pickForm.itemList" border size="small">
         <el-table-column prop="materialName" label="原料" min-width="160" />
-        <el-table-column prop="qtyPerUnit" label="单件用量" width="110" align="right" />
-        <el-table-column prop="planQty" label="计划用量" width="110" align="right" />
+        <el-table-column prop="planQty" label="应领数量" width="110" align="right" />
         <el-table-column label="实际领料" width="160">
           <template #default="{ row }">
-            <el-input-number v-model="row.pickQty" :precision="4" :min="0" controls-position="right" size="small" style="width:100%" />
+            <el-input-number v-model="row.pickQty" :precision="4" :min="0" :max="row.planQty" controls-position="right" size="small" style="width:100%" />
           </template>
         </el-table-column>
       </el-table>

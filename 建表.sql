@@ -1,6 +1,7 @@
-一、权限模块（RBAC）
-sql
--- 用户表 sys_user
+-- 关闭外键约束检查，避免建表顺序依赖导致创建失败
+SET FOREIGN_KEY_CHECKS = 0;
+
+-- ====================== 一、RBAC权限模块（无依赖，最先执行） ======================
 CREATE TABLE `sys_user` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '用户ID',
   `username` varchar(50) NOT NULL COMMENT '登录用户名',
@@ -19,7 +20,6 @@ CREATE TABLE `sys_user` (
   UNIQUE KEY uk_username (`username`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统用户表';
 
--- 角色表 sys_role
 CREATE TABLE `sys_role` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '角色ID',
   `role_code` varchar(50) NOT NULL COMMENT '角色编码 ROLE_ADMIN',
@@ -31,7 +31,6 @@ CREATE TABLE `sys_role` (
   UNIQUE KEY uk_role_code (`role_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色表';
 
--- 权限菜单表 sys_permission
 CREATE TABLE `sys_permission` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '权限ID',
   `parent_id` bigint NOT NULL DEFAULT 0 COMMENT '父ID 0根节点',
@@ -46,27 +45,28 @@ CREATE TABLE `sys_permission` (
   UNIQUE KEY uk_perm_code (`perm_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='权限菜单表';
 
--- 用户角色关联 sys_user_role
 CREATE TABLE `sys_user_role` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `user_id` bigint NOT NULL,
   `role_id` bigint NOT NULL,
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY uk_user_role (`user_id`,`role_id`)
+  UNIQUE KEY uk_user_role (`user_id`,`role_id`),
+  CONSTRAINT `fk_sys_user_role_user_id` FOREIGN KEY (`user_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_sys_user_role_role_id` FOREIGN KEY (`role_id`) REFERENCES `sys_role` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户角色中间表';
 
--- 角色权限关联 sys_role_permission
 CREATE TABLE `sys_role_permission` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `role_id` bigint NOT NULL,
   `permission_id` bigint NOT NULL,
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY uk_role_perm (`role_id`,`permission_id`)
+  UNIQUE KEY uk_role_perm (`role_id`,`permission_id`),
+  CONSTRAINT `fk_sys_role_perm_role_id` FOREIGN KEY (`role_id`) REFERENCES `sys_role` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_sys_role_perm_perm_id` FOREIGN KEY (`permission_id`) REFERENCES `sys_permission` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色权限中间表';
 
--- 操作日志 sys_operation_log
 CREATE TABLE `sys_operation_log` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '日志ID',
   `user_id` bigint DEFAULT NULL COMMENT '操作人ID',
@@ -83,11 +83,11 @@ CREATE TABLE `sys_operation_log` (
   `error_msg` text DEFAULT NULL COMMENT '异常信息',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY idx_create_time (`create_time`)
+  KEY idx_create_time (`create_time`),
+  CONSTRAINT `fk_sys_operation_log_user_id` FOREIGN KEY (`user_id`) REFERENCES `sys_user` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统操作日志';
-二、基础档案模块（物料 / 供应商 / 客户 / 仓库）
-sql
--- 物料档案 bas_material
+
+-- ====================== 二、基础档案模块（无业务依赖，权限后执行） ======================
 CREATE TABLE `bas_material` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '物料ID',
   `material_code` varchar(50) NOT NULL COMMENT '物料编码',
@@ -109,7 +109,6 @@ CREATE TABLE `bas_material` (
   UNIQUE KEY uk_material_code (`material_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='物料档案';
 
--- 供应商 bas_supplier
 CREATE TABLE `bas_supplier` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '供应商ID',
   `supplier_code` varchar(50) NOT NULL COMMENT '供应商编码',
@@ -128,7 +127,6 @@ CREATE TABLE `bas_supplier` (
   UNIQUE KEY uk_supplier_code (`supplier_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='供应商';
 
--- 客户 bas_customer
 CREATE TABLE `bas_customer` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '客户ID',
   `customer_code` varchar(50) NOT NULL COMMENT '客户编码',
@@ -145,7 +143,6 @@ CREATE TABLE `bas_customer` (
   UNIQUE KEY uk_customer_code (`customer_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户档案';
 
--- 仓库 bas_warehouse
 CREATE TABLE `bas_warehouse` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '仓库ID',
   `warehouse_code` varchar(50) NOT NULL COMMENT '仓库编码',
@@ -157,11 +154,31 @@ CREATE TABLE `bas_warehouse` (
   `status` tinyint NOT NULL DEFAULT 1,
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY uk_warehouse_code (`warehouse_code`)
+  UNIQUE KEY uk_warehouse_code (`warehouse_code`),
+  CONSTRAINT `fk_bas_warehouse_manager_id` FOREIGN KEY (`manager_id`) REFERENCES `sys_user` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='仓库';
-三、采购模块（采购单主表 + 明细表）
-sql
--- 采购订单主表 pur_order
+
+-- 物料供应商多对多（移除supply_price字段，对应你最后的DROP补丁效果）
+CREATE TABLE `bas_material_supplier` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `material_id` bigint NOT NULL COMMENT '物料ID',
+  `supplier_id` bigint NOT NULL COMMENT '供应商ID',
+  `lead_day` int DEFAULT NULL COMMENT '采购交期(天)',
+  `min_order_qty` decimal(15,4) DEFAULT NULL COMMENT '最小起订量',
+  `is_main` tinyint NOT NULL DEFAULT 0 COMMENT '0备用供应商 1主供应商',
+  `remark` varchar(500) DEFAULT NULL COMMENT '合作备注/报价说明',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  `is_deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY uk_material_supplier (`material_id`,`supplier_id`),
+  KEY idx_material (`material_id`),
+  KEY idx_supplier (`supplier_id`),
+  CONSTRAINT `fk_bas_mat_sup_material_id` FOREIGN KEY (`material_id`) REFERENCES `bas_material` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_bas_mat_sup_supplier_id` FOREIGN KEY (`supplier_id`) REFERENCES `bas_supplier` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='物料-供应商供货关联多对多表';
+
+-- ====================== 三、采购模块（依赖基础档案物料/供应商/仓库） ======================
 CREATE TABLE `pur_order` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '采购单ID',
   `order_no` varchar(50) NOT NULL COMMENT '采购单号 PO20260622001',
@@ -176,6 +193,7 @@ CREATE TABLE `pur_order` (
   `approver_id` bigint DEFAULT NULL COMMENT '审批人',
   `approve_time` datetime DEFAULT NULL COMMENT '审批时间',
   `approve_remark` varchar(500) DEFAULT NULL COMMENT '审批备注',
+  `freight_amount` decimal(15,2) DEFAULT 0 COMMENT '整单物流总费用',
   `remark` varchar(500) DEFAULT NULL,
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `update_time` datetime DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
@@ -183,10 +201,13 @@ CREATE TABLE `pur_order` (
   PRIMARY KEY (`id`),
   UNIQUE KEY uk_order_no (`order_no`),
   KEY idx_supplier (`supplier_id`),
-  KEY idx_status (`order_status`)
+  KEY idx_status (`order_status`),
+  CONSTRAINT `fk_pur_order_supplier_id` FOREIGN KEY (`supplier_id`) REFERENCES `bas_supplier` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pur_order_warehouse_id` FOREIGN KEY (`warehouse_id`) REFERENCES `bas_warehouse` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pur_order_purchaser_id` FOREIGN KEY (`purchaser_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pur_order_approver_id` FOREIGN KEY (`approver_id`) REFERENCES `sys_user` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='采购订单主表';
 
--- 采购订单明细 pur_order_item
 CREATE TABLE `pur_order_item` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '明细ID',
   `order_id` bigint NOT NULL COMMENT '采购单ID',
@@ -196,13 +217,81 @@ CREATE TABLE `pur_order_item` (
   `unit_price` decimal(15,4) NOT NULL COMMENT '采购单价',
   `amount` decimal(15,2) DEFAULT NULL COMMENT '小计',
   `tax_rate` decimal(5,2) NOT NULL DEFAULT 0 COMMENT '税率',
+  `share_freight` decimal(15,4) DEFAULT 0 COMMENT '该物料分摊物流费',
+  `actual_unit_cost` decimal(15,6) DEFAULT 0 COMMENT '分摊物流后实际单件入库成本',
   `remark` varchar(200) DEFAULT NULL,
   PRIMARY KEY (`id`),
-  KEY idx_order_id (`order_id`)
+  KEY idx_order_id (`order_id`),
+  CONSTRAINT `fk_pur_order_item_order_id` FOREIGN KEY (`order_id`) REFERENCES `pur_order` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pur_order_item_material_id` FOREIGN KEY (`material_id`) REFERENCES `bas_material` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='采购单明细';
-四、库存模块（库存流水、预占表）
-sql
--- 库存流水 inv_stock_record（核心）
+
+CREATE TABLE `pur_reconciliation` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '对账ID',
+  `reconciliation_no` varchar(50) NOT NULL COMMENT '对账单号 REC20260706001',
+  `supplier_id` bigint NOT NULL COMMENT '供应商ID',
+  `start_time` datetime NOT NULL COMMENT '对账周期开始',
+  `end_time` datetime NOT NULL COMMENT '对账周期结束',
+  `total_amount` decimal(15,2) NOT NULL DEFAULT 0 COMMENT '本期入库总金额',
+  `prepay_deduct` decimal(15,2) NOT NULL DEFAULT 0 COMMENT '预付抵扣金额',
+  `deduction_amount` decimal(15,2) NOT NULL DEFAULT 0 COMMENT '质量/延迟扣款',
+  `actual_pay_amount` decimal(15,2) NOT NULL DEFAULT 0 COMMENT '实际应付金额',
+  `reconcile_status` tinyint NOT NULL DEFAULT 1 COMMENT '1草稿 2已确认对账 3已付款结清',
+  `operator_id` bigint NOT NULL COMMENT '制单人ID',
+  `confirm_time` datetime DEFAULT NULL COMMENT '确认对账时间',
+  `pay_time` datetime DEFAULT NULL COMMENT '付款结清时间',
+  `remark` varchar(500) DEFAULT NULL COMMENT '对账备注',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY uk_reconcile_no (`reconciliation_no`),
+  KEY idx_supplier (`supplier_id`),
+  KEY idx_status (`reconcile_status`),
+  CONSTRAINT `fk_pur_recon_supplier_id` FOREIGN KEY (`supplier_id`) REFERENCES `bas_supplier` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pur_recon_operator_id` FOREIGN KEY (`operator_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='采购对账主表';
+
+CREATE TABLE `pur_reconciliation_item` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '对账明细ID',
+  `reconciliation_id` bigint NOT NULL COMMENT '对账主表ID',
+  `order_id` bigint NOT NULL COMMENT '采购订单ID',
+  `order_item_id` bigint NOT NULL COMMENT '采购订单明细ID',
+  `material_id` bigint NOT NULL COMMENT '物料ID',
+  `arrived_qty` decimal(15,4) NOT NULL COMMENT '对账入库数量',
+  `unit_price` decimal(15,4) NOT NULL COMMENT '对账单价',
+  `amount` decimal(15,2) NOT NULL COMMENT '明细小计金额',
+  `tax_rate` decimal(5,2) NOT NULL DEFAULT 0 COMMENT '税率',
+  `remark` varchar(200) DEFAULT NULL COMMENT '明细备注',
+  PRIMARY KEY (`id`),
+  KEY idx_reconcile (`reconciliation_id`),
+  KEY idx_order_item (`order_id`,`order_item_id`),
+  CONSTRAINT `fk_pur_recon_item_recon_id` FOREIGN KEY (`reconciliation_id`) REFERENCES `pur_reconciliation` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pur_recon_item_order_id` FOREIGN KEY (`order_id`) REFERENCES `pur_order` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pur_recon_item_order_item_id` FOREIGN KEY (`order_item_id`) REFERENCES `pur_order_item` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pur_recon_item_material_id` FOREIGN KEY (`material_id`) REFERENCES `bas_material` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='采购对账关联明细';
+
+CREATE TABLE `pur_order_audit` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '自增主键ID',
+  `order_id` bigint NOT NULL COMMENT '采购单主表ID',
+  `operator_id` bigint NOT NULL COMMENT '操作人ID（执行审批的登录用户）',
+  `auditor_id` bigint NOT NULL COMMENT '审批人ID（拥有审批权限用户）',
+  `audit_status` tinyint NOT NULL COMMENT '审批状态 0待审 1通过 2驳回',
+  `audit_remark` varchar(500) DEFAULT NULL COMMENT '审批意见',
+  `audit_time` datetime DEFAULT NULL COMMENT '审批操作时间',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录创建时间',
+  `update_time` datetime DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP COMMENT '记录更新时间',
+  `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除 0未删除 1已删除',
+  PRIMARY KEY (`id`),
+  -- 业务查询索引：根据采购单号查询全部审批记录
+  KEY idx_order_id (`order_id`),
+  CONSTRAINT `fk_pur_order_audit_order_id` FOREIGN KEY (`order_id`) REFERENCES `pur_order` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pur_order_audit_operator_id` FOREIGN KEY (`operator_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pur_order_audit_auditor_id` FOREIGN KEY (`auditor_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='采购订单审批记录表';
+
+-- ====================== 四、库存模块（依赖物料、仓库、采购/销售单据） ======================
 CREATE TABLE `inv_stock_record` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '流水ID',
   `material_id` bigint NOT NULL COMMENT '物料ID',
@@ -220,12 +309,15 @@ CREATE TABLE `inv_stock_record` (
   `operator_id` bigint DEFAULT NULL COMMENT '操作人',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `remark` varchar(200) DEFAULT NULL,
+  `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除 0未删 1已删',
   PRIMARY KEY (`id`),
   KEY idx_material (`material_id`),
-  KEY idx_ref (`ref_type`,`ref_id`)
+  KEY idx_ref (`ref_type`,`ref_id`),
+  CONSTRAINT `fk_inv_stock_record_material_id` FOREIGN KEY (`material_id`) REFERENCES `bas_material` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_inv_stock_record_warehouse_id` FOREIGN KEY (`warehouse_id`) REFERENCES `bas_warehouse` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_inv_stock_record_operator_id` FOREIGN KEY (`operator_id`) REFERENCES `sys_user` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='库存变动流水';
 
--- 预占明细表 inv_preoccupy
 CREATE TABLE `inv_preoccupy` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '预占ID',
   `material_id` bigint NOT NULL,
@@ -239,11 +331,12 @@ CREATE TABLE `inv_preoccupy` (
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `release_time` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
-  KEY idx_ref (`ref_id`)
+  KEY idx_ref (`ref_id`),
+  CONSTRAINT `fk_inv_preoccupy_material_id` FOREIGN KEY (`material_id`) REFERENCES `bas_material` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_inv_preoccupy_warehouse_id` FOREIGN KEY (`warehouse_id`) REFERENCES `bas_warehouse` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='库存预占记录表';
-五、生产模块（BOM、生产工单、工单物料）
-sql
--- BOM单层物料 pro_bom
+
+-- ====================== 五、生产模块（依赖物料、仓库） ======================
 CREATE TABLE `pro_bom` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'BOM ID',
   `product_id` bigint NOT NULL COMMENT '成品物料ID',
@@ -256,10 +349,11 @@ CREATE TABLE `pro_bom` (
   `update_time` datetime DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
   `is_deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  UNIQUE KEY uk_product_material (`product_id`,`material_id`)
+  UNIQUE KEY uk_product_material (`product_id`,`material_id`),
+  CONSTRAINT `fk_pro_bom_product_id` FOREIGN KEY (`product_id`) REFERENCES `bas_material` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pro_bom_material_id` FOREIGN KEY (`material_id`) REFERENCES `bas_material` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='产品BOM表';
 
--- 生产工单 pro_work_order
 CREATE TABLE `pro_work_order` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '工单ID',
   `work_order_no` varchar(50) NOT NULL COMMENT '工单编号',
@@ -278,10 +372,12 @@ CREATE TABLE `pro_work_order` (
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `update_time` datetime DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY uk_work_no (`work_order`)
+  UNIQUE KEY uk_work_no (`work_order_no`),
+  CONSTRAINT `fk_pro_work_order_product_id` FOREIGN KEY (`product_id`) REFERENCES `bas_material` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pro_work_order_warehouse_id` FOREIGN KEY (`warehouse_id`) REFERENCES `bas_warehouse` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pro_work_order_creator_id` FOREIGN KEY (`creator_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='生产工单';
 
--- 工单领料明细 pro_work_order_material
 CREATE TABLE `pro_work_order_material` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `work_order_id` bigint NOT NULL COMMENT '工单ID',
@@ -292,11 +388,12 @@ CREATE TABLE `pro_work_order_material` (
   `total_cost` decimal(15,4) DEFAULT NULL,
   `status` tinyint NOT NULL DEFAULT 1 COMMENT '1待领料 2已领料',
   PRIMARY KEY (`id`),
-  KEY idx_work_order (`work_order_id`)
+  KEY idx_work_order (`work_order_id`),
+  CONSTRAINT `fk_pro_wom_work_order_id` FOREIGN KEY (`work_order_id`) REFERENCES `pro_work_order` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pro_wom_material_id` FOREIGN KEY (`material_id`) REFERENCES `bas_material` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工单原料明细';
-六、销售模块（销售单、明细、物流对账）
-sql
--- 销售订单主表 sal_order
+
+-- ====================== 六、销售模块（依赖客户、物料、仓库） ======================
 CREATE TABLE `sal_order` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '销售单ID',
   `order_no` varchar(50) NOT NULL COMMENT '销售单号',
@@ -314,10 +411,12 @@ CREATE TABLE `sal_order` (
   `is_deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY uk_sale_no (`order_no`),
-  KEY idx_customer (`customer_id`)
+  KEY idx_customer (`customer_id`),
+  CONSTRAINT `fk_sal_order_customer_id` FOREIGN KEY (`customer_id`) REFERENCES `bas_customer` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_sal_order_warehouse_id` FOREIGN KEY (`warehouse_id`) REFERENCES `bas_warehouse` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_sal_order_salesman_id` FOREIGN KEY (`salesman_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='销售订单主表';
 
--- 销售明细 sal_order_item
 CREATE TABLE `sal_order_item` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `order_id` bigint NOT NULL COMMENT '销售单ID',
@@ -330,10 +429,11 @@ CREATE TABLE `sal_order_item` (
   `tax_rate` decimal(5,2) NOT NULL DEFAULT 0,
   `remark` varchar(200) DEFAULT NULL,
   PRIMARY KEY (`id`),
-  KEY idx_order (`order_id`)
+  KEY idx_order (`order_id`),
+  CONSTRAINT `fk_sal_order_item_order_id` FOREIGN KEY (`order_id`) REFERENCES `sal_order` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_sal_order_item_material_id` FOREIGN KEY (`material_id`) REFERENCES `bas_material` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='销售明细';
 
--- 物流对账 sal_logistics
 CREATE TABLE `sal_logistics` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `order_id` bigint NOT NULL COMMENT '销售单ID',
@@ -350,11 +450,12 @@ CREATE TABLE `sal_logistics` (
   `operator_id` bigint DEFAULT NULL,
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY idx_order (`order_id`)
+  KEY idx_order (`order_id`),
+  CONSTRAINT `fk_sal_logistics_order_id` FOREIGN KEY (`order_id`) REFERENCES `sal_order` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_sal_logistics_operator_id` FOREIGN KEY (`operator_id`) REFERENCES `sys_user` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='物流对账表';
-七、财务模块（成本记录、智能采购建议）
-sql
--- 成本核算记录 fin_cost_record
+
+-- ====================== 七、财务模块（依赖物料、采购单据） ======================
 CREATE TABLE `fin_cost_record` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `settle_type` tinyint DEFAULT NULL COMMENT '1实时查询 2周结算',
@@ -370,10 +471,10 @@ CREATE TABLE `fin_cost_record` (
   `calc_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `remark` varchar(300) DEFAULT NULL,
   PRIMARY KEY (`id`),
-  KEY idx_material (`material_id`)
+  KEY idx_material (`material_id`),
+  CONSTRAINT `fk_fin_cost_record_material_id` FOREIGN KEY (`material_id`) REFERENCES `bas_material` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='成本核算记录表';
 
--- 智能备货建议 fin_purchase_suggestion
 CREATE TABLE `fin_purchase_suggestion` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `material_id` bigint NOT NULL COMMENT '原料ID',
@@ -386,5 +487,43 @@ CREATE TABLE `fin_purchase_suggestion` (
   `ref_price` decimal(15,4) DEFAULT NULL COMMENT '参考价',
   `calc_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY uk_material (`material_id`)
+  UNIQUE KEY uk_material (`material_id`),
+  CONSTRAINT `fk_fin_pur_sug_material_id` FOREIGN KEY (`material_id`) REFERENCES `bas_material` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_fin_pur_sug_supplier_id` FOREIGN KEY (`supplier_id`) REFERENCES `bas_supplier` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='智能采购建议';
+
+-- 重新开启外键约束检查
+SET FOREIGN_KEY_CHECKS = 1;-- ========================================================
+-- 补丁1：创建 sal_order_detail 表（SalOrderMapper.sumSalesWithProfit 引用）
+-- ========================================================
+CREATE TABLE IF NOT EXISTS `sal_order_detail` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '明细ID',
+  `order_id` bigint NOT NULL COMMENT '销售单ID',
+  `sale_qty` decimal(15,4) NOT NULL COMMENT '销售数量',
+  `sale_amount` decimal(15,2) DEFAULT NULL COMMENT '销售金额',
+  `cost_amount` decimal(15,2) DEFAULT NULL COMMENT '成本金额',
+  `material_id` bigint NOT NULL COMMENT '物料ID',
+  `unit_price` decimal(15,4) NOT NULL COMMENT '销售单价',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_order_id` (`order_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='销售订单明细表（报表专用）';
+
+-- ========================================================
+-- 补丁2：为 pro_bom 表添加 product_material_id 字段（ProBomMapper.selectByProductId 引用）
+-- ========================================================
+ALTER TABLE `pro_bom` ADD COLUMN `product_material_id` bigint DEFAULT NULL COMMENT '成品物料ID（兼容旧代码）' AFTER `product_id`;
+
+-- ========================================================
+-- 补丁3：为 inv_preoccupy 表添加 operator_id 字段（InvPreoccupy 实体引用）
+-- ========================================================
+ALTER TABLE `inv_preoccupy` ADD COLUMN `operator_id` bigint DEFAULT NULL COMMENT '操作人ID' AFTER `ref_id`;
+
+-- ========================================================
+-- 补丁4：为 inv_stock_record 表添加 is_deleted 字段（InvStockRecord 实体引用）
+-- 注意：建表语句末尾已有此ALTER，但确保已执行
+-- ========================================================
+ALTER TABLE `inv_stock_record` ADD COLUMN IF NOT EXISTS `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除' AFTER `remark`;
+
+-- 新增物流运费差异字段
+ALTER TABLE sal_logistics ADD COLUMN freight_difference DECIMAL(18,4) DEFAULT NULL COMMENT '运费差异（实际运费-估算运费）';

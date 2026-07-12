@@ -32,6 +32,7 @@ public class Md5Util {
      */
     public static boolean match(String rawPwd, String salt, String encryptPwd) {
         String target = encrypt(rawPwd, salt);
+        System.out.println( "加密后的密码："+target);
         return target.equals(encryptPwd);
     }
 }

@@ -28,7 +28,7 @@ public class ReportController {
      * 首页数据看板
      */
     @GetMapping("/dashboard")
-    @RequirePermission("report:dashboard:view")
+    @RequirePermission("report:dashboard:list")
     public R<DashboardVO> getDashboard() {
         DashboardVO vo = reportService.getDashboardData();
         return R.ok(vo);
@@ -38,7 +38,7 @@ public class ReportController {
      * 采购汇总报表（供应商/物料/月份维度）
      */
     @GetMapping("/purchase-summary")
-    @RequirePermission("report:purchase:view")
+    @RequirePermission("report:purchase:list")
     public R<PurchaseSummaryVO> purchaseSummary(ReportQueryDTO dto) {
         return R.ok(reportService.getPurchaseSummary(dto));
     }
@@ -47,7 +47,7 @@ public class ReportController {
      * 销售汇总报表（含毛利、毛利率）
      */
     @GetMapping("/sales-summary")
-    @RequirePermission("report:sales:view")
+    @RequirePermission("report:sales:list")
     public R<SalesSummaryVO> salesSummary(ReportQueryDTO dto) {
         return R.ok(reportService.getSalesSummary(dto));
     }
@@ -56,7 +56,7 @@ public class ReportController {
      * 库存周转率分析
      */
     @GetMapping("/inventory-turnover")
-    @RequirePermission("report:inventory:view")
+    @RequirePermission("report:inventory:list")
     public R<InventoryTurnoverVO> inventoryTurnover(ReportQueryDTO dto) {
         return R.ok(reportService.getInventoryTurnover(dto));
     }
@@ -65,7 +65,7 @@ public class ReportController {
      * 成本趋势（按周/月）
      */
     @GetMapping("/cost-trend")
-    @RequirePermission("report:cost:view")
+    @RequirePermission("report:cost:list")
     public R<CostTrendVO> costTrend(ReportQueryDTO dto) {
         return R.ok(reportService.getCostTrend(dto));
     }
@@ -74,7 +74,7 @@ public class ReportController {
      * 操作日志分页查询（仅超级管理员）
      */
     @GetMapping("/operate-log")
-    @RequirePermission("report:operateLog:view")
+    @RequirePermission("system:log:list")
     public R<Page<SysOperationLog>> operateLogPage(OperateLogQueryDTO dto) {
         Page<SysOperationLog> page = reportService.pageOperateLog(dto);
         return R.ok(page);

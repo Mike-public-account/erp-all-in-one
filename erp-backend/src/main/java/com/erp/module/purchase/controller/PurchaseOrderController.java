@@ -6,6 +6,7 @@ import com.erp.common.annotation.OperationLog;
 import com.erp.common.annotation.RequirePermission;
 import com.erp.common.result.R;
 import com.erp.common.utils.ExcelUtil;
+import com.erp.module.base.vo.BasMaterialSupplierVO;
 import com.erp.module.purchase.dto.*;
 import com.erp.module.purchase.entity.PurOrderAudit;
 import com.erp.module.purchase.service.PurAuditService;
@@ -13,6 +14,7 @@ import com.erp.module.purchase.service.PurPrepayService;
 import com.erp.module.purchase.service.PurchaseOrderService;
 import com.erp.module.purchase.vo.PurOrderAuditVO;
 import com.erp.module.purchase.vo.PurPrepayVO;
+import com.erp.module.purchase.vo.PurchaseCalcVO;
 import com.erp.module.purchase.vo.PurchaseOrderVO;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +26,7 @@ import javax.validation.Valid;
 import java.math.BigDecimal;
 import java.util.List;
 import com.erp.module.system.util.LoginUserUtil;
+import com.erp.module.system.service.UserService;
 
 
 @RestController
@@ -36,6 +39,7 @@ public class PurchaseOrderController {
     // 新增预付款服务注入
     private final PurPrepayService purPrepayService;
     private final LoginUserUtil loginUserUtil;
+    private final UserService userService;
 
     /** 采购单分页查询 */
     @GetMapping
@@ -99,7 +103,7 @@ public class PurchaseOrderController {
 
     /** 审批采购单（新审批流，带审批记录存储） */
     @PutMapping("/{id}/audit")
-    @RequirePermission("purchase:order:audit")
+    @RequirePermission("purchase:order:review")
     @OperationLog(module = "采购管理", operation = "审批采购单")
     public R<Void> audit(@PathVariable Long id, @RequestBody @Valid PurAuditDTO dto) {
         dto.setOrderId(id);
@@ -113,6 +117,17 @@ public class PurchaseOrderController {
     public R<List<PurOrderAuditVO>> getAuditRecord(@PathVariable Long id) {
         List<PurOrderAudit> entityList = purAuditService.getAuditList(id);
         List<PurOrderAuditVO> voList = BeanUtil.copyToList(entityList, PurOrderAuditVO.class);
+        // 填充审批人姓名
+        voList.forEach(vo -> {
+            if (vo.getAuditorId() != null) {
+                try {
+                    var user = userService.getById(vo.getAuditorId());
+                    vo.setAuditorName(user != null ? user.getUsername() : "未知用户");
+                } catch (Exception e) {
+                    vo.setAuditorName("未知用户");
+                }
+            }
+        });
         return R.ok(voList);
     }
 
@@ -147,5 +162,17 @@ public class PurchaseOrderController {
         List<PurOrderImportDTO> list = ExcelUtil.importExcel(file, PurOrderImportDTO.class);
         purchaseOrderService.importOrder(list, loginUserId);
         return R.ok();
+    }
+
+    @GetMapping("/supplier/{supplierId}/material")
+    @RequirePermission("purchase:order:list")
+    public R<List<BasMaterialSupplierVO>> getSupplierMaterial(@PathVariable Long supplierId) {
+        return R.ok(purchaseOrderService.getSupplierMaterial(supplierId));
+    }
+
+    @PostMapping("/calc")
+    @RequirePermission("purchase:order:add")
+    public R<PurchaseCalcVO> calcPurchaseTotal(@RequestBody @Valid PurchaseCalcDTO dto) {
+        return R.ok(purchaseOrderService.calcPurchaseTotal(dto));
     }
 }

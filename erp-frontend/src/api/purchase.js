@@ -76,3 +76,11 @@ export function confirmReconciliation(id) {
 export function getReconciliation(id) {
   return request.get(`${RECON_BASE}/${id}`)
 }
+
+export function getSupplierMaterial(supplierId) {
+  return request.get(`${ORDER_BASE}/supplier/${supplierId}/material`)
+}
+
+export function calcPurchaseTotal(data) {
+  return request.post(`${ORDER_BASE}/calc`, data)
+}

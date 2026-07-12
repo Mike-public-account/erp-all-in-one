@@ -68,12 +68,21 @@ public class SalesOrderController {
         return R.ok(orderId);
     }
 
-    // 2. 发货出库
+    // 2. 发货出库（简易版，仅传仓库ID）
     @PutMapping("/{id}/ship")
     @RequirePermission("sales:order:ship")
     @OperationLog(module = "销售管理", operation = "销售单发货出库")
     public R<Void> ship(@PathVariable Long id, @RequestParam Long warehouseId) {
         salesOrderService.shipGoods(id, warehouseId);
+        return R.ok();
+    }
+
+    // 2.1 完整发货接口（支持传递物流信息）
+    @PostMapping("/ship")
+    @RequirePermission("sales:order:ship")
+    @OperationLog(module = "销售管理", operation = "销售单完整发货")
+    public R<Void> shipFull(@RequestBody @Valid SalesShipDTO dto) {
+        salesOrderService.shipGoods(dto);
         return R.ok();
     }
 
@@ -108,5 +117,12 @@ public class SalesOrderController {
     public R<BigDecimal> getGross(@PathVariable Long id) {
         BigDecimal gross = salesOrderService.calcSingleOrderGross(id);
         return R.ok(gross);
+    }
+
+    // 8. 查询待生成工单的销售订单（供生产模块使用）
+    @GetMapping("/pending-work-order")
+    @RequirePermission("production:workorder:add")
+    public R<Page<SalOrderVO>> pendingWorkOrder(@Valid SalesOrderPageDTO dto) {
+        return R.ok(salesOrderService.listPendingWorkOrder(dto));
     }
 }

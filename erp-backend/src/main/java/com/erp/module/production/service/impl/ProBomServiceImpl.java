@@ -2,6 +2,7 @@ package com.erp.module.production.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.erp.common.exception.BusinessException;
@@ -14,6 +15,7 @@ import com.erp.module.production.entity.ProBom;
 import com.erp.module.production.mapper.ProBomMapper;
 import com.erp.module.production.service.ProBomService;
 import com.erp.module.production.vo.BomVO;
+import com.erp.module.production.vo.ProductBomVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +24,7 @@ import org.springframework.util.CollectionUtils;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
@@ -47,40 +50,54 @@ public class ProBomServiceImpl extends ServiceImpl<ProBomMapper, ProBom>
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void saveBom(BomSaveDTO dto) {
+        // 1. 提取参数
         Long productId = dto.getProductId();
-        Long rawMaterialId = dto.getMaterialId();
-        BigDecimal perUnitQty = dto.getQtyPerUnit();
-        BigDecimal lossRate = dto.getLossRate() == null ? BigDecimal.ZERO : dto.getLossRate();
+        Long materialId = dto.getMaterialId();
+        BigDecimal qtyPerUnit = dto.getQtyPerUnit();
+        BigDecimal lossRate = Optional.ofNullable(dto.getLossRate()).orElse(BigDecimal.ZERO);
         String remark = dto.getRemark();
 
+        // 2. 基础参数非空校验
+        if (productId == null || materialId == null || qtyPerUnit == null || qtyPerUnit.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("成品ID、原料ID、单件消耗数量不能为空且必须大于0");
+        }
+
+        // 3. 查询成品、原料物料
         BasMaterial productMat = materialMapper.selectById(productId);
-        BasMaterial rawMat = materialMapper.selectById(rawMaterialId);
+        BasMaterial rawMat = materialMapper.selectById(materialId);
+
         if (productMat == null) {
             throw new BusinessException("成品物料不存在");
         }
         if (rawMat == null) {
             throw new BusinessException("原料物料不存在");
         }
-        if (!Integer.valueOf(3).equals(productMat.getMaterialType())) {
-            throw new BusinessException("仅成品物料可创建BOM");
+
+        // 4. 物料类型校验（常量替换硬编码，可读性更强）
+        final Integer TYPE_PRODUCT = 3;
+        final Integer TYPE_RAW = 1;
+        if (!TYPE_PRODUCT.equals(productMat.getMaterialType())) {
+            throw new BusinessException("仅成品物料可创建BOM配方");
         }
-        if (!Integer.valueOf(1).equals(rawMat.getMaterialType())) {
-            throw new BusinessException("BOM仅支持绑定原料物料");
+        if (!TYPE_RAW.equals(rawMat.getMaterialType())) {
+            throw new BusinessException("BOM仅支持绑定原料类物料");
         }
 
-        LambdaQueryWrapper<ProBom> existWrapper = new LambdaQueryWrapper<>();
+        // 5. 校验同成品+原料BOM是否已存在（排除逻辑删除）
+        LambdaQueryWrapper<ProBom> existWrapper = Wrappers.lambdaQuery();
         existWrapper.eq(ProBom::getProductId, productId)
-                .eq(ProBom::getMaterialId, rawMaterialId)
+                .eq(ProBom::getMaterialId, materialId)
                 .eq(ProBom::getIsDeleted, 0);
         ProBom existBom = bomMapper.selectOne(existWrapper);
         if (existBom != null) {
             throw new BusinessException("该成品已存在此原料BOM记录，请勿重复添加");
         }
 
+        // 6. 组装BOM实体并插入
         ProBom bom = new ProBom();
         bom.setProductId(productId);
-        bom.setMaterialId(rawMaterialId);
-        bom.setQtyPerUnit(perUnitQty);
+        bom.setMaterialId(materialId);
+        bom.setQtyPerUnit(qtyPerUnit);
         bom.setLossRate(lossRate);
         bom.setUnit(rawMat.getUnit());
         bom.setRemark(remark);
@@ -148,6 +165,38 @@ public class ProBomServiceImpl extends ServiceImpl<ProBomMapper, ProBom>
     public BigDecimal calcProductBomCost(Long productId) {
         // 后续自行实现成本递归计算逻辑，此处占位
         return BigDecimal.ZERO;
+    }
+
+    @Override
+    public List<ProductBomVO> listProductsWithBomStatus() {
+        // 查询所有成品物料（materialType=3）
+        LambdaQueryWrapper<BasMaterial> materialWrapper = new LambdaQueryWrapper<>();
+        materialWrapper.eq(BasMaterial::getMaterialType, 3)
+                .eq(BasMaterial::getIsDeleted, 0)
+                .orderByDesc(BasMaterial::getCreateTime);
+        List<BasMaterial> productList = materialMapper.selectList(materialWrapper);
+
+        if (CollectionUtils.isEmpty(productList)) {
+            return new ArrayList<>();
+        }
+
+        // 查询每个成品的BOM数量
+        return productList.stream().map(product -> {
+            ProductBomVO vo = new ProductBomVO();
+            vo.setProductId(product.getId());
+            vo.setProductCode(product.getMaterialCode());
+            vo.setProductName(product.getMaterialName());
+
+            // 查询该成品的BOM数量
+            LambdaQueryWrapper<ProBom> bomWrapper = new LambdaQueryWrapper<>();
+            bomWrapper.eq(ProBom::getProductId, product.getId())
+                    .eq(ProBom::getIsDeleted, 0);
+            long bomCount = bomMapper.selectCount(bomWrapper);
+
+            vo.setBomCount(bomCount);
+            vo.setHasBom(bomCount > 0);
+            return vo;
+        }).collect(Collectors.toList());
     }
 
     private BomVO convertToVO(ProBom bom) {

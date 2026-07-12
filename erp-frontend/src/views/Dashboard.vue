@@ -7,14 +7,22 @@ const stats = ref({
   todayPurchaseCount: 0,
   todaySalesCount: 0,
   transitPurchase: 0,
-  warningMaterialCount: 0
+  warningMaterialCount: 0,
+  todayPurchaseAmount: 0,
+  todaySalesAmount: 0,
+  totalInventoryValue: 0,
+  monthGrossProfit: 0
 })
 
 const cards = [
-  { key: 'todayPurchaseCount', title: '今日采购单数', icon: 'ShoppingCart', color: '#3b82f6' },
-  { key: 'todaySalesCount', title: '今日销售单数', icon: 'Sell', color: '#3fb950' },
-  { key: 'transitPurchase', title: '在途采购待入库', icon: 'Van', color: '#d29922' },
-  { key: 'warningMaterialCount', title: '库存预警物料', icon: 'Warning', color: '#f85149' }
+  { key: 'todayPurchaseCount', title: '今日采购单数', icon: 'ShoppingCart', color: '#3b82f6', type: 'count' },
+  { key: 'todaySalesCount', title: '今日销售单数', icon: 'Sell', color: '#3fb950', type: 'count' },
+  { key: 'transitPurchase', title: '在途采购待入库', icon: 'Van', color: '#d29922', type: 'count' },
+  { key: 'warningMaterialCount', title: '库存预警物料', icon: 'Warning', color: '#f85149', type: 'count' },
+  { key: 'todayPurchaseAmount', title: '今日采购金额', icon: 'Wallet', color: '#8b5cf6', type: 'amount' },
+  { key: 'todaySalesAmount', title: '今日销售金额', icon: 'CreditCard', color: '#06b6d4', type: 'amount' },
+  { key: 'totalInventoryValue', title: '库存总值', icon: 'Package', color: '#ec4899', type: 'amount' },
+  { key: 'monthGrossProfit', title: '本月毛利', icon: 'TrendingUp', color: '#10b981', type: 'amount' }
 ]
 
 const today = new Date().toLocaleDateString('zh-CN', {
@@ -58,7 +66,9 @@ onMounted(loadData)
         </div>
         <div class="stat-content">
           <div class="stat-title">{{ c.title }}</div>
-          <div class="stat-value" :style="{ color: c.color }">{{ stats[c.key] ?? 0 }}</div>
+          <div class="stat-value" :style="{ color: c.color }">
+            {{ c.type === 'amount' ? '¥ ' : '' }}{{ stats[c.key] ?? 0 }}
+          </div>
         </div>
       </div>
     </div>
@@ -102,6 +112,10 @@ onMounted(loadData)
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 16px;
+}
+
+@media (max-width: 1400px) {
+  .stats-grid { grid-template-columns: repeat(3, 1fr); }
 }
 
 .stat-card {

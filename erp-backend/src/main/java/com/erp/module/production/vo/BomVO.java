@@ -32,3 +32,4 @@ public class BomVO {
     private Long productId;
     private Long materialId;
 }
+

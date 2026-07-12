@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.erp.module.purchase.mapper.PurPrepayMapper">
+
+    <resultMap id="PurPrepayVOResultMap" type="com.erp.module.purchase.vo.PurPrepayVO">
+        <id property="id" column="id"/>
+        <result property="prepayNo" column="prepay_no"/>
+        <result property="orderId" column="order_id"/>
+        <result property="orderNo" column="order_no"/>
+        <result property="supplierId" column="supplier_id"/>
+        <result property="supplierName" column="supplier_name"/>
+        <result property="prepayAmount" column="prepay_amount"/>
+        <result property="writeOffAmount" column="write_off_amount"/>
+        <result property="prepayStatus" column="prepay_status"/>
+        <result property="remark" column="remark"/>
+        <result property="creatorId" column="creator_id"/>
+        <result property="creatorName" column="creator_name"/>
+        <result property="createTime" column="create_time"/>
+    </resultMap>
+
+    <select id="pageByOrderId" resultMap="PurPrepayVOResultMap">
+        SELECT p.*, po.order_no, s.supplier_name, u.real_name as creator_name
+        FROM pur_prepay p
+                 LEFT JOIN pur_order po ON p.order_id = po.id
+                 LEFT JOIN bas_supplier s ON p.supplier_id = s.id
+                 LEFT JOIN sys_user u ON p.creator_id = u.id
+        WHERE p.order_id = #{orderId} AND p.is_deleted = 0
+        ORDER BY p.create_time DESC
+    </select>
+
+    <select id="listByOrderId" resultMap="PurPrepayVOResultMap">
+        SELECT p.*, po.order_no, s.supplier_name, u.real_name as creator_name
+        FROM pur_prepay p
+                 LEFT JOIN pur_order po ON p.order_id = po.id
+                 LEFT JOIN bas_supplier s ON p.supplier_id = s.id
+                 LEFT JOIN sys_user u ON p.creator_id = u.id
+        WHERE p.order_id = #{orderId} AND p.is_deleted = 0
+        ORDER BY p.create_time DESC
+    </select>
+</mapper>

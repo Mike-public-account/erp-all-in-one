@@ -1,16 +1,19 @@
 package com.erp.module.system.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
-import com.erp.common.entity.BaseEntity;
 import lombok.Data;
+import java.time.LocalDateTime;
 
 @Data
 @TableName("sys_role_permission")
-public class SysRolePermission extends BaseEntity {
+public class SysRolePermission {
     @TableId(type = IdType.AUTO)
     private Long id;
 
     private Long roleId;
 
     private Long permissionId;
+
+    @TableField(fill = FieldFill.INSERT)
+    private LocalDateTime createTime;
 }

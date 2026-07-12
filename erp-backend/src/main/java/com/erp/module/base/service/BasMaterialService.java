@@ -7,6 +7,7 @@ import com.erp.module.base.dto.MaterialPageDTO;
 import com.erp.module.base.dto.MaterialSaveDTO;
 import com.erp.module.base.entity.BasMaterial;
 import com.erp.module.base.vo.BasMaterialVO;
+import com.erp.module.base.vo.MaterialPriceTrendVO;
 import com.erp.module.base.vo.MaterialStockSummaryVO;
 import org.springframework.web.multipart.MultipartFile;
 import javax.servlet.http.HttpServletResponse;
@@ -26,4 +27,5 @@ public interface BasMaterialService extends IService<BasMaterial> {
     void batchSaveOrUpdate(MaterialBatchDTO batchDTO);
     void importExcel(MultipartFile file) throws Exception;
     void exportExcel(MaterialPageDTO dto, HttpServletResponse response) throws IOException;
+    List<MaterialPriceTrendVO> getPriceTrend(Long materialId);
 }

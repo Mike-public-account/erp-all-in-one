@@ -39,4 +39,7 @@ public interface SalesOrderService extends IService<SalOrder> {
 
     // 新增缺失方法2：单订单毛利计算
     BigDecimal calcSingleOrderGross(Long orderId);
+
+    // 新增：查询待生成工单的销售订单
+    Page<SalOrderVO> listPendingWorkOrder(SalesOrderPageDTO dto);
 }

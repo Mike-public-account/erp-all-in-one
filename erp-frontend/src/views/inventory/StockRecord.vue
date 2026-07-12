@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { stockRecord } from '@/api/inventory'
+import { stockRecord, stockRecordPage } from '@/api/inventory'
 import { pageMaterials } from '@/api/base/material'
 import {
   stockRecordTypeOptions, stockRecordTypeLabel,
@@ -12,6 +12,9 @@ const materialId = ref(null)
 const materialOptions = ref([])
 const loading = ref(false)
 const tableData = ref([])
+const total = ref(0)
+const pageNum = ref(1)
+const pageSize = ref(20)
 
 async function loadMaterials() {
   const res = await pageMaterials({ pageNum: 1, pageSize: 1000 })
@@ -19,14 +22,16 @@ async function loadMaterials() {
 }
 
 async function loadRecord() {
-  if (!materialId.value) {
-    tableData.value = []
-    return
-  }
   loading.value = true
   try {
-    const res = await stockRecord(materialId.value)
-    tableData.value = Array.isArray(res) ? res : (res?.records || [])
+    // 使用分页查询接口，支持查询所有流水（materialId可选）
+    const res = await stockRecordPage({
+      pageNum: pageNum.value,
+      pageSize: pageSize.value,
+      materialId: materialId.value || null
+    })
+    tableData.value = res?.records || []
+    total.value = res?.total || 0
   } finally {
     loading.value = false
   }
@@ -34,7 +39,11 @@ async function loadRecord() {
 
 watch(materialId, loadRecord)
 
-onMounted(loadMaterials)
+onMounted(() => {
+  loadMaterials()
+  // 页面加载时自动查询所有流水
+  loadRecord()
+})
 </script>
 
 <template>
@@ -94,7 +103,6 @@ onMounted(loadMaterials)
           </template>
         </el-table-column>
         <el-table-column prop="unitCost" label="单位成本" width="110" align="right" />
-        <el-table-column prop="qtyAfter" label="变动后库存" width="110" align="right" />
         <el-table-column prop="avgCostAfter" label="平均成本" width="110" align="right" />
         <el-table-column label="关联单据" min-width="140">
           <template #default="{ row }">
@@ -105,9 +113,18 @@ onMounted(loadMaterials)
         <el-table-column prop="operatorId" label="操作人" width="100" />
         <el-table-column prop="remark" label="备注" min-width="140" show-overflow-tooltip />
       </el-table>
-      <div v-if="!materialId" style="text-align:center;padding:40px;color:var(--text-secondary)">
-        请先选择物料查看库存流水
+      <div v-if="tableData.length === 0 && !loading" style="text-align:center;padding:40px;color:var(--text-secondary)">
+        暂无库存流水数据
       </div>
+      <el-pagination
+        v-if="total > 0"
+        :current-page="pageNum"
+        :page-size="pageSize"
+        :total="total"
+        @current-change="(val) => { pageNum.value = val; loadRecord() }"
+        layout="total, prev, pager, next, jumper"
+        style="margin-top:16px;text-align:right"
+      />
     </div>
   </div>
 </template>

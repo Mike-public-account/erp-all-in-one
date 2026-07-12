@@ -46,18 +46,35 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void addRole(RoleSaveDTO dto) {
+        System.out.println("===== 开始执行新增角色方法 addRole =====");
+        System.out.println("接收前端入参 RoleSaveDTO：" + dto);
+        System.out.println("前端传入角色编码 roleCode：" + dto.getRoleCode());
+        System.out.println("前端传入角色名称 roleName：" + dto.getRoleName());
+
         // 判断角色编码唯一
         LambdaQueryWrapper<SysRole> checkWrapper = new LambdaQueryWrapper<>();
         checkWrapper.eq(SysRole::getRoleCode, dto.getRoleCode());
+        System.out.println("构建查询条件：根据roleCode查询角色，SQL条件：role_code = '" + dto.getRoleCode() + "'");
         SysRole exist = roleMapper.selectOne(checkWrapper);
+        System.out.println("查询数据库返回已存在角色对象：" + exist);
+
         if (exist != null) {
+            System.out.println("校验失败：数据库已存在相同编码角色，抛出业务异常");
             throw new BusinessException(GlobalConstant.PARAM_ERR, "角色编码已存在");
         }
-        SysRole role = new SysRole();
-        BeanUtil.copyProperties(dto, role);
-        roleMapper.insert(role);
-    }
+        System.out.println("校验通过：角色编码不存在，可以新增");
 
+        SysRole role = new SysRole();
+        System.out.println("开始复制DTO属性到SysRole实体");
+        BeanUtil.copyProperties(dto, role);
+        System.out.println("复制完成后的SysRole实体：" + role);
+
+        System.out.println("执行insert插入角色SQL");
+        int insertCount = roleMapper.insert(role);
+        System.out.println("插入数据库受影响行数：" + insertCount);
+        System.out.println("插入后自增主键role.id：" + role.getId());
+        System.out.println("===== 新增角色方法 addRole 执行结束 =====");
+    }
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void assignPermission(Long roleId, List<Long> permIdList) {

@@ -8,8 +8,11 @@ export const useUserStore = defineStore('user', () => {
   const isLogin = computed(() => !!token.value)
 
   function setToken(newToken) {
-    token.value = newToken
-    localStorage.setItem('token', newToken)
+    // 过滤所有非法字符（保留JWT必需的字符：A-Z, a-z, 0-9, -, _, =, .）
+    // 移除空格、控制字符、特殊符号等，防止存储或传递时带入脏字符
+    const cleanToken = newToken ? newToken.replace(/[^A-Za-z0-9\-_.=]/g, '') : ''
+    token.value = cleanToken
+    localStorage.setItem('token', cleanToken)
   }
 
   function setUserInfo(info) {

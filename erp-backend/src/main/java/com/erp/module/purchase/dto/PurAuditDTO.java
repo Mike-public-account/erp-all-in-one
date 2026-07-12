@@ -11,7 +11,7 @@ public class PurAuditDTO {
     @NotNull(message = "采购单id不能为空")
     private Long orderId;
 
-    @NotNull(message = "审批人id不能为空")
+    /** 审批人ID，由后端自动获取当前登录用户，前端不需要传 */
     private Long auditorId;
 
     @NotNull(message = "审批状态不能为空 1通过 2驳回")

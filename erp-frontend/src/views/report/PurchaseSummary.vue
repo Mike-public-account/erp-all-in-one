@@ -9,6 +9,7 @@ const query = reactive({
 })
 const loading = ref(false)
 const totalAmount = ref(0)
+const totalFreightAmount = ref(0)
 const list = ref([])
 const chartRef = ref(null)
 let chartInstance = null
@@ -29,6 +30,7 @@ async function loadData() {
   try {
     const res = await purchaseSummary({ ...query })
     totalAmount.value = res?.totalAmount ?? 0
+    totalFreightAmount.value = res?.totalFreightAmount ?? 0
     list.value = res?.list || []
     renderChart()
   } finally {
@@ -115,8 +117,16 @@ watch(() => [query.startDate, query.endDate], () => {
 
     <div class="stats-row">
       <div class="stat-card">
-        <div class="stat-title">采购总金额</div>
+        <div class="stat-title">采购总金额（不含运费）</div>
         <div class="stat-value">¥ {{ totalAmount }}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-title">运费总额</div>
+        <div class="stat-value" style="color:#d29922">¥ {{ totalFreightAmount }}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-title">应付总金额</div>
+        <div class="stat-value" style="color:#ec4899">¥ {{ (Number(totalAmount) + Number(totalFreightAmount)).toFixed(2) }}</div>
       </div>
     </div>
 
@@ -128,6 +138,14 @@ watch(() => [query.startDate, query.endDate], () => {
             <el-table-column prop="groupName" label="供应商" min-width="160" />
             <el-table-column prop="qty" label="采购数量" width="120" align="right" />
             <el-table-column prop="amount" label="采购金额" width="140" align="right" />
+            <el-table-column prop="freightAmount" label="分摊运费" width="130" align="right" />
+            <el-table-column label="应付总额" width="140" align="right">
+              <template #default="{ row }">
+                <span style="font-weight:500;color:var(--color-primary)">
+                  ¥ {{ (Number(row.amount) + Number(row.freightAmount)).toFixed(2) }}
+                </span>
+              </template>
+            </el-table-column>
           </el-table>
         </el-col>
         <el-col :span="12">

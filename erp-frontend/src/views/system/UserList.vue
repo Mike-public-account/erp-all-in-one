@@ -77,25 +77,35 @@ async function handleSubmit() {
     }
     dialogVisible.value = false
     await refresh()
+  } catch (error) {
+    // 错误已在响应拦截器中弹出
   } finally {
     submitting.value = false
   }
 }
 
 async function handleDelete(row) {
-  await ElMessageBox.confirm(`确定删除用户「${row.username}」吗？`, '提示', { type: 'warning' })
-  await deleteUser(row.id)
-  ElMessage.success('删除成功')
-  await refresh()
+  try {
+    await ElMessageBox.confirm(`确定删除用户「${row.username}」吗？`, '提示', { type: 'warning' })
+    await deleteUser(row.id)
+    ElMessage.success('删除成功')
+    await refresh()
+  } catch (error) {
+    // 错误已在响应拦截器中弹出
+  }
 }
 
 async function handleResetPwd(row) {
-  await ElMessageBox.confirm(`确定重置「${row.username}」的密码吗？`, '提示', { type: 'warning' })
-  const newPwd = await resetPassword(row.id)
-  ElMessageBox.alert(`新密码：<strong style="color:#3b82f6;font-family:monospace">${newPwd}</strong>`, '重置成功', {
-    dangerouslyUseHTMLString: true,
-    confirmButtonText: '已知晓'
-  })
+  try {
+    await ElMessageBox.confirm(`确定重置「${row.username}」的密码吗？`, '提示', { type: 'warning' })
+    const newPwd = await resetPassword(row.id)
+    ElMessageBox.alert(`新密码：<strong style="color:#3b82f6;font-family:monospace">${newPwd}</strong>`, '重置成功', {
+      dangerouslyUseHTMLString: true,
+      confirmButtonText: '已知晓'
+    })
+  } catch (error) {
+    // 错误已在响应拦截器中弹出
+  }
 }
 
 onMounted(async () => {
@@ -153,11 +163,13 @@ onMounted(async () => {
         </el-table-column>
         <el-table-column prop="lastLoginTime" label="最后登录" min-width="160" />
         <el-table-column prop="createTime" label="创建时间" min-width="160" />
-        <el-table-column label="操作" width="220" fixed="right">
+        <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
-            <el-button v-permission="'system:user:edit'" link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button v-permission="'system:user:resetPwd'" link type="warning" @click="handleResetPwd(row)">重置密码</el-button>
-            <el-button v-permission="'system:user:delete'" link type="danger" @click="handleDelete(row)">删除</el-button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap">
+              <el-button v-permission="'system:user:edit'" size="small" type="success" @click="openEdit(row)">编辑</el-button>
+              <el-button v-permission="'system:user:edit'" size="small" type="warning" @click="handleResetPwd(row)">重置密码</el-button>
+              <el-button v-permission="'system:user:delete'" size="small" type="danger" @click="handleDelete(row)">删除</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>

@@ -11,8 +11,10 @@ import com.erp.module.system.vo.UserVO;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.springframework.web.bind.annotation.*;
 import javax.annotation.Resource;
+import javax.servlet.http.HttpServletRequest;
 import javax.validation.Valid;
 import java.util.List;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/v1/system/users")
@@ -72,10 +74,24 @@ public class UserController {
 
     /** 重置密码 */
     @PostMapping("/{id}/reset-password")
-    @RequirePermission("system:user:reset")
+    @RequirePermission("system:user:resetPwd")
     @OperationLog(module = "用户管理", operation = "重置用户密码")
     public R<String> resetPwd(@PathVariable Long id) {
         String newPwd = userService.resetPassword(id);
         return R.ok(newPwd);
+    }
+
+    /**
+     * 获取当前登录用户的权限码集合
+     * 用于前端初始化权限菜单和按钮级权限控制
+     */
+    @GetMapping("/my-permissions")
+    public R<Set<String>> getMyPermissions(HttpServletRequest request) {
+        Long userId = (Long) request.getAttribute("loginUserId");
+        if (userId == null) {
+            return R.ok(null);
+        }
+        Set<String> permSet = userService.getUserPermSet(userId);
+        return R.ok(permSet);
     }
 }

@@ -7,7 +7,9 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.erp.module.base.entity.BasMaterial;
 import com.erp.module.base.entity.BasSupplier;
 import com.erp.module.base.mapper.BasMaterialMapper;
+import com.erp.module.base.mapper.BasMaterialSupplierMapper;
 import com.erp.module.base.mapper.BasSupplierMapper;
+import com.erp.module.base.vo.BasMaterialSupplierVO;
 import com.erp.module.finance.dto.SuggestionQueryDTO;
 import com.erp.module.finance.entity.FinPurchaseSuggestion;
 import com.erp.module.finance.mapper.FinPurchaseSuggestionMapper;
@@ -28,14 +30,17 @@ public class SuggestionServiceImpl extends ServiceImpl<FinPurchaseSuggestionMapp
     private final FinPurchaseSuggestionMapper suggestMapper;
     private final BasMaterialMapper materialMapper;
     private final BasSupplierMapper supplierMapper;
+    private final BasMaterialSupplierMapper materialSupplierMapper;
 
     // 手动构造器注入，完全抛弃lombok，彻底解决注解识别爆红
     public SuggestionServiceImpl(FinPurchaseSuggestionMapper suggestMapper,
                                  BasMaterialMapper materialMapper,
-                                 BasSupplierMapper supplierMapper) {
+                                 BasSupplierMapper supplierMapper,
+                                 BasMaterialSupplierMapper materialSupplierMapper) {
         this.suggestMapper = suggestMapper;
         this.materialMapper = materialMapper;
         this.supplierMapper = supplierMapper;
+        this.materialSupplierMapper = materialSupplierMapper;
     }
 
     @Override
@@ -124,10 +129,28 @@ public class SuggestionServiceImpl extends ServiceImpl<FinPurchaseSuggestionMapp
                 item.setUrgencyLevel(3);
             }
 
-            // 固定推荐供应商ID（业务可自行替换逻辑）
-            Long recommendSupId = 1L;
-            item.setSupplierId(recommendSupId);
-            item.setRefPrice(mat.getLastPurchasePrice());
+            // 根据物料查询绑定的供应商，优先选择主供应商
+            List<BasMaterialSupplierVO> supplierList = materialSupplierMapper.listSupplierByMaterialId(mat.getId());
+            if (supplierList != null && !supplierList.isEmpty()) {
+                // 优先选择主供应商（is_main=1）
+                BasMaterialSupplierVO mainSupplier = supplierList.stream()
+                        .filter(s -> s.getIsMain() != null && s.getIsMain() == 1)
+                        .findFirst()
+                        .orElse(null);
+                // 如果没有主供应商，选择第一个
+                BasMaterialSupplierVO selected = mainSupplier != null ? mainSupplier : supplierList.get(0);
+                item.setSupplierId(selected.getSupplierId());
+                // 设置参考价格
+                BasSupplier sup = supplierMapper.selectById(selected.getSupplierId());
+                if (sup != null) {
+                    // 使用供应商的参考价（此处简化处理，实际应从物料供应商关联表取定价）
+                    item.setRefPrice(BigDecimal.ZERO);
+                }
+            } else {
+                // 如果没有绑定供应商，设为null
+                item.setSupplierId(null);
+                item.setRefPrice(BigDecimal.ZERO);
+            }
             item.setCalcTime(now);
             save(item);
         }

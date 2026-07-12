@@ -31,14 +31,22 @@ public interface StockService {
     void releasePreoccupyByRef(Long refId, String refType);
 
     /**
-     * 采购入库，计算加权平均成本
+     * 统一库存操作（正数入库，负数出库）
+     * 根据业务类型自动处理预占库存逻辑
+     */
+    void updateStock(Long materialId, Long warehouseId, BigDecimal qty,
+                     BigDecimal unitPrice, String refType, Long refId,
+                     Long refItemId, Long operatorId);
+
+    /**
+     * 采购入库（调用updateStock，保留兼容）
      */
     void purchaseIn(Long materialId, Long warehouseId, BigDecimal inQty,
                     BigDecimal unitPrice, String refType, Long refId,
                     Long refItemId, Long operatorId);
 
     /**
-     * 物料出库（生产领料/销售发货）
+     * 物料出库（调用updateStock，保留兼容）
      */
     void stockOut(Long materialId, Long warehouseId, BigDecimal outQty,
                   String refType, Long refId, Long operatorId);
@@ -62,4 +70,6 @@ public interface StockService {
     void batchAdjustStock(InventoryBatchAdjustDTO dto);
 
     void syncMaterialStockCache(BasMaterial basMaterial);
+
+    IPage<InvStockRecord> pageRecord(Page<InvStockRecord> page, StockQueryDTO dto);
 }

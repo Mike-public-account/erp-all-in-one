@@ -36,7 +36,26 @@ export const usePermissionStore = defineStore('permission', () => {
   }
 
   function setPerms(codes) {
-    permSet.value = new Set(codes)
+    const newPermSet = new Set(codes)
+    
+    // 自动推断菜单权限：如果用户有某模块的操作权限（如 sales:order:edit），
+    // 则自动认为他有该模块的菜单权限（sales:order:list）
+    const menuPermCodes = flatMenus.map(m => m.permCode)
+    codes.forEach(code => {
+      // 提取模块前缀（如 sales:order:edit -> sales:order）
+      const parts = code.split(':')
+      if (parts.length >= 3) {
+        const modulePrefix = parts.slice(0, 2).join(':')
+        // 查找该模块下是否有菜单权限
+        const matchingMenuPerm = menuPermCodes.find(mp => mp.startsWith(modulePrefix + ':'))
+        if (matchingMenuPerm) {
+          newPermSet.add(matchingMenuPerm)
+          console.log(`Auto-inferred menu perm: ${code} -> ${matchingMenuPerm}`)
+        }
+      }
+    })
+    
+    permSet.value = newPermSet
   }
 
   function addPerm(code) {
@@ -46,9 +65,7 @@ export const usePermissionStore = defineStore('permission', () => {
   // 按钮级权限判断
   function hasPerm(code) {
     if (isAdmin.value) return true
-    if (permSet.value.has(code)) return true
-    const prefix = code.replace(/:\w+$/, ':')
-    return [...permSet.value].some(p => p.startsWith(prefix))
+    return permSet.value.has(code)
   }
 
   function reset() {

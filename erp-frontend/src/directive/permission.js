@@ -6,11 +6,19 @@ function check(el, binding) {
   const value = binding.value
   const codes = Array.isArray(value) ? value : [value]
   const ok = codes.some((c) => permissionStore.hasPerm(c))
-  if (!ok) {
-    el.parentNode && el.parentNode.removeChild(el)
+  
+  if (ok) {
+    // 有权限：恢复显示
+    el.style.display = ''
+    el.style.visibility = ''
+    el.style.opacity = ''
+  } else {
+    // 无权限：隐藏但不移除，保持响应性
+    el.style.display = 'none'
   }
 }
 
 export const permissionDirective = {
-  mounted: check
+  mounted: check,
+  updated: check
 }

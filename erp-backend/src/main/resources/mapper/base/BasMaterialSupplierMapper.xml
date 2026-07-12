@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.erp.module.base.mapper.BasMaterialSupplierMapper">
+
+    <select id="listSupplierByMaterialId" resultType="com.erp.module.base.vo.BasMaterialSupplierVO">
+        SELECT
+            bms.id,
+            bms.supplier_id AS supplierId,
+            bs.supplier_name AS supplierName,
+            bs.supplier_code AS supplierCode,
+            bms.lead_day AS leadDay,
+            bms.min_order_qty AS minOrderQty,
+            bms.is_main AS isMain,
+            bms.remark
+        FROM bas_material_supplier bms
+        LEFT JOIN bas_supplier bs ON bms.supplier_id = bs.id
+        WHERE bms.material_id = #{materialId} AND bms.is_deleted = 0
+        ORDER BY bms.is_main DESC, bms.create_time DESC
+    </select>
+
+    <select id="listMaterialBySupplierId" resultType="com.erp.module.base.vo.BasMaterialSupplierVO">
+        SELECT
+            bms.id,
+            bms.material_id AS materialId,
+            bm.material_name AS materialName,
+            bm.material_code AS materialCode,
+            bms.lead_day AS leadDay,
+            bms.min_order_qty AS minOrderQty,
+            bms.is_main AS isMain,
+            bms.remark
+        FROM bas_material_supplier bms
+        LEFT JOIN bas_material bm ON bms.material_id = bm.id
+        WHERE bms.supplier_id = #{supplierId} AND bms.is_deleted = 0
+        ORDER BY bms.is_main DESC, bms.create_time DESC
+    </select>
+
+    <insert id="insertBatch">
+        INSERT INTO bas_material_supplier
+        (material_id, supplier_id, lead_day, min_order_qty, is_main, remark, create_time)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.materialId}, #{item.supplierId}, #{item.leadDay},
+             #{item.minOrderQty}, #{item.isMain}, #{item.remark}, NOW())
+        </foreach>
+    </insert>
+
+    <update id="deleteByMaterialId">
+        UPDATE bas_material_supplier SET is_deleted = 1 WHERE material_id = #{materialId}
+    </update>
+
+    <update id="deleteBySupplierId">
+        UPDATE bas_material_supplier SET is_deleted = 1 WHERE supplier_id = #{supplierId}
+    </update>
+
+</mapper>

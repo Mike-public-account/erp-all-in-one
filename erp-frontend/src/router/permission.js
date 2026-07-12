@@ -2,49 +2,29 @@ import request from '@/utils/request'
 import router from '@/router'
 import { usePermissionStore } from '@/stores/permission'
 import { useUserStore } from '@/stores/user'
-import { flatMenus } from '@/router/menuConfig'
+import { flatMenus, menuConfig } from '@/router/menuConfig'
 
 // 收集所有已存在的 view 文件，未实现的回落到 Placeholder
 const viewModules = import.meta.glob('/src/views/**/*.vue')
 const placeholder = () => import('@/views/Placeholder.vue')
 
 export function resolveComponent(path) {
-  const loader = viewModules[path]
+  // 先尝试直接匹配
+  let loader = viewModules[path]
+  
+  // Windows 路径兼容：如果直接匹配失败，尝试转换路径分隔符
+  if (!loader) {
+    const normalizedPath = path.replace(/\\/g, '/')
+    loader = viewModules[normalizedPath]
+  }
+  
+  // 如果还是找不到，尝试去掉开头的斜杠
+  if (!loader && path.startsWith('/')) {
+    loader = viewModules[path.slice(1)]
+  }
+  
+  console.log(`resolveComponent: ${path} -> ${loader ? 'Found' : 'Placeholder'}`)
   return loader || placeholder
-}
-
-// 探测单个菜单权限：调其 list 接口，200→有权限
-async function probeOne(menu) {
-  try {
-    await request.get(menu.probe, {
-      params: { pageNum: 1, pageSize: 1 },
-      skipErrorHandler: true
-    })
-    return { permCode: menu.permCode, ok: true }
-  } catch (e) {
-    const status = e.response?.status
-    if (status === 401) {
-      throw e
-    }
-    return { permCode: menu.permCode, ok: false }
-  }
-}
-
-// 管理员分支：尝试取全量权限树
-async function tryAdminTree() {
-  try {
-    const tree = await request.get('/system/permissions/tree', {
-      skipErrorHandler: true
-    })
-    console.log('Permission tree response:', tree)
-    if (Array.isArray(tree) && tree.length > 0) return tree
-  } catch (e) {
-    const status = e.response?.status
-    if (status === 401) {
-      throw e
-    }
-  }
-  return null
 }
 
 // 注册动态路由（Layout 子路由）
@@ -73,21 +53,63 @@ export async function initPermission() {
   const permissionStore = usePermissionStore()
   permissionStore.loaded = false
 
-  const tree = await tryAdminTree()
-  if (tree) {
-    permissionStore.setAdmin(true)
-    permissionStore.setPerms(flatMenus.map((m) => m.permCode))
-    registerRoutes(flatMenus)
-    permissionStore.loaded = true
-    return
-  }
+  try {
+    // 调用后端新增接口获取当前用户权限码集合
+    // 注意：后端返回的 Set<String> 在 JSON 序列化后变为数组
+    const permArray = await request.get('/system/users/my-permissions')
+    console.log('User permissions from backend:', permArray)
 
-  permissionStore.setAdmin(false)
-  const results = await Promise.all(flatMenus.map(probeOne))
-  const granted = results.filter((r) => r.ok).map((r) => r.permCode)
-  permissionStore.setPerms(granted)
-  registerRoutes(permissionStore.accessibleRoutes)
-  permissionStore.loaded = true
+    if (permArray && permArray.length > 0) {
+      // 设置权限码集合（转换为 Set 便于快速查找）
+      permissionStore.setPerms(permArray)
+      
+      // 判断是否为管理员（拥有所有菜单权限）
+      const allMenuPerms = flatMenus.map(m => m.permCode)
+      const permSet = new Set(permArray)
+      
+      // 调试：检查哪些菜单权限码缺失
+      const missingPerms = allMenuPerms.filter(perm => !permSet.has(perm))
+      console.log('All required menu permCodes:', allMenuPerms)
+      console.log('Missing permCodes:', missingPerms)
+      
+      const isAdmin = allMenuPerms.every(perm => permSet.has(perm))
+      console.log('Is admin:', isAdmin)
+      permissionStore.setAdmin(isAdmin)
+      
+      // 注册有权限的路由
+      registerRoutes(permissionStore.accessibleRoutes)
+      console.log('Accessible routes count:', permissionStore.accessibleRoutes.length)
+      
+      // 调试：打印当前用户拥有的菜单权限码（Pinia ref在store中自动解包，不需要.value）
+      const currentPermSet = permissionStore.permSet
+      const userMenuPerms = currentPermSet && currentPermSet.size > 0 
+        ? Array.from(currentPermSet).filter(p => p.endsWith(':list') || p.endsWith(':view')).sort()
+        : []
+      console.log('User menu permissions:', userMenuPerms)
+      
+      // 调试：检查每个菜单组是否有匹配的权限
+      menuConfig.forEach(group => {
+        const matchedChildren = group.children.filter(m => currentPermSet && currentPermSet.has(m.permCode))
+        console.log(`Menu group "${group.title}": matched ${matchedChildren.length}/${group.children.length} items`)
+        if (matchedChildren.length > 0) {
+          console.log('  Matched:', matchedChildren.map(m => m.permCode))
+        }
+      })
+    } else {
+      // 无权限
+      permissionStore.setAdmin(false)
+      permissionStore.setPerms([])
+      registerRoutes([])
+    }
+  } catch (e) {
+    console.error('Failed to load permissions:', e)
+    permissionStore.setAdmin(false)
+    permissionStore.setPerms([])
+    registerRoutes([])
+    throw e
+  } finally {
+    permissionStore.loaded = true
+  }
 }
 
 // 全局守卫：处理动态路由就绪时机
@@ -106,8 +128,14 @@ router.beforeEach(async (to, from) => {
   }
 
   if (!permissionStore.loaded) {
-    await initPermission()
-    return { path: to.fullPath, replace: true }
+    try {
+      await initPermission()
+      return { path: to.fullPath, replace: true }
+    } catch (e) {
+      console.error('Failed to init permission, redirecting to login:', e)
+      userStore.logout()
+      return { name: 'Login', query: { redirect: to.fullPath } }
+    }
   }
 
   if (to.matched.length === 0) {

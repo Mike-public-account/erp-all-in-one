@@ -12,4 +12,13 @@ public class DashboardVO {
     private Long transitPurchase;
     // 库存预警物料数
     private Long warningMaterialCount;
+
+    // 今日采购总金额
+    private java.math.BigDecimal todayPurchaseAmount;
+    // 今日销售总金额
+    private java.math.BigDecimal todaySalesAmount;
+    // 库存总价值（当前库存 × 加权成本）
+    private java.math.BigDecimal totalInventoryValue;
+    // 本月销售毛利
+    private java.math.BigDecimal monthGrossProfit;
 }

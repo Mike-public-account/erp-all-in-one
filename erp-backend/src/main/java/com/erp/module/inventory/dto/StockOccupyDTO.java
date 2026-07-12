@@ -38,7 +38,6 @@ public class StockOccupyDTO {
     /** 超时释放时间（采购预占专用，生产/销售传null） */
     private LocalDateTime timeoutTime;
 
-    /** 操作人ID */
-    @NotNull(message = "操作人ID不能为空")
+    /** 操作人ID（后端自动获取，前端无需传递） */
     private Long operatorId;
 }

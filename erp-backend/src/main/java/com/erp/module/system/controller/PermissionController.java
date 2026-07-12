@@ -27,6 +27,7 @@ public class PermissionController {
      * 用于角色分配权限弹窗加载树
      */
     @GetMapping("/tree")
+    @RequirePermission("system:perm:list")
     public R<List<PermissionTreeVO>> getPermissionTree() {
         List<PermissionTreeVO> treeList = permissionService.getPermissionTree();
         return R.ok(treeList);

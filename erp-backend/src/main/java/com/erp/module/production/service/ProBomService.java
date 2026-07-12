@@ -6,6 +6,7 @@ import com.erp.module.production.dto.BomPageDTO;
 import com.erp.module.production.dto.BomSaveDTO;
 import com.erp.module.production.entity.ProBom;
 import com.erp.module.production.vo.BomVO;
+import com.erp.module.production.vo.ProductBomVO;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -18,4 +19,9 @@ public interface ProBomService extends IService<ProBom> {
     List<BomVO> getBomByProductId(Long productId);
     void deleteBom(Long id);
     BigDecimal calcProductBomCost(Long productId);
+
+    /**
+     * 获取成品物料列表及BOM配置状态
+     */
+    List<ProductBomVO> listProductsWithBomStatus();
 }

@@ -22,6 +22,8 @@ public class PurchaseOrderDTO {
 
     private String remark;
 
+    private BigDecimal freightAmount;
+
     /** 采购明细列表 */
     @NotEmpty(message = "采购明细不能为空")
     @Valid // 嵌套校验明细内部字段
@@ -35,7 +37,6 @@ public class PurchaseOrderDTO {
         @NotNull(message = "采购数量不能为空")
         private BigDecimal planQty;
 
-        @NotNull(message = "采购单价不能为空")
         private BigDecimal unitPrice;
 
         private BigDecimal taxRate;

@@ -33,14 +33,22 @@ public interface FinCostRecordMapper extends BaseMapper<FinCostRecord> {
         SELECT
             settle_period AS period,
             SUM(total_material_cost) AS totalCost,
-            ROUND(AVG(unit_cost), 6) AS unitCost
+            ROUND(AVG(unit_cost), 6) AS unitCost,
+            SUM(sale_qty) AS saleQty,
+            SUM(sale_amount) AS saleAmount,
+            SUM(gross_profit) AS grossProfit,
+            CASE WHEN SUM(sale_amount) > 0 
+                 THEN ROUND(SUM(gross_profit) / SUM(sale_amount) * 100, 2) 
+                 ELSE 0 END AS grossMargin
         FROM fin_cost_record
         WHERE DATE(calc_time) BETWEEN #{start} AND #{end}
+          AND (#{materialId} IS NULL OR material_id = #{materialId})
         GROUP BY settle_period
         ORDER BY settle_period ASC
     """)
     List<CostTrendVO.Item> selectCostTrend(
             @Param("start") LocalDate startDate,
-            @Param("end") LocalDate endDate
+            @Param("end") LocalDate endDate,
+            @Param("materialId") Long materialId
     );
 }

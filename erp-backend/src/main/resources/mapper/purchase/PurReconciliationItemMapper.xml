@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.erp.module.purchase.mapper.PurReconciliationItemMapper">
+
+    <insert id="insertBatch">
+        INSERT INTO pur_reconciliation_item
+        (reconciliation_id, order_id, order_item_id, material_id, arrived_qty, unit_price, amount, tax_rate, remark)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.reconciliationId}, #{item.orderId}, #{item.orderItemId}, #{item.materialId},
+            #{item.arrivedQty}, #{item.unitPrice}, #{item.amount}, #{item.taxRate}, #{item.remark})
+        </foreach>
+    </insert>
+
+</mapper>

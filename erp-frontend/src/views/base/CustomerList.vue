@@ -48,16 +48,22 @@ async function handleSubmit() {
     }
     dialogVisible.value = false
     await loadData()
+  } catch (error) {
+    // 错误已在响应拦截器中弹出
   } finally {
     submitting.value = false
   }
 }
 
 async function handleDelete(row) {
-  await ElMessageBox.confirm(`确定删除客户「${row.customerName}」吗？`, '提示', { type: 'warning' })
-  await deleteCustomer(row.id)
-  ElMessage.success('删除成功')
-  await loadData()
+  try {
+    await ElMessageBox.confirm(`确定删除客户「${row.customerName}」吗？`, '提示', { type: 'warning' })
+    await deleteCustomer(row.id)
+    ElMessage.success('删除成功')
+    await loadData()
+  } catch (error) {
+    // 错误已在响应拦截器中弹出
+  }
 }
 
 onMounted(() => loadData())
@@ -100,10 +106,12 @@ onMounted(() => loadData())
           <template #default="{ row }"><el-tag :type="row.status === 1 ? 'success' : 'info'">{{ statusLabel(row.status) }}</el-tag></template>
         </el-table-column>
         <el-table-column prop="createTime" label="创建时间" min-width="160" />
-        <el-table-column label="操作" width="160" fixed="right">
+        <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
-            <el-button v-permission="'base:customer:edit'" link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button v-permission="'base:customer:delete'" link type="danger" @click="handleDelete(row)">删除</el-button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap">
+              <el-button v-permission="'base:customer:edit'" size="small" type="success" @click="openEdit(row)">编辑</el-button>
+              <el-button v-permission="'base:customer:delete'" size="small" type="danger" @click="handleDelete(row)">删除</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>

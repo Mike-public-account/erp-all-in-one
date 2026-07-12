@@ -45,7 +45,7 @@ export const menuConfig = [
     icon: 'Operation',
     children: [
       { permCode: 'production:bom:list', title: 'BOM 管理', icon: 'Share', path: '/production/bom', component: '/src/views/production/BomList.vue', probe: '/production/bom' },
-      { permCode: 'production:workOrder:list', title: '生产工单', icon: 'Tools', path: '/production/work-orders', component: '/src/views/production/WorkOrderList.vue', probe: '/production/work-orders' }
+      { permCode: 'production:workorder:list', title: '生产工单', icon: 'Tools', path: '/production/workorder', component: '/src/views/production/WorkOrderList.vue', probe: '/production/work-orders' }
     ]
   },
   {
@@ -68,11 +68,11 @@ export const menuConfig = [
     title: '报表中心',
     icon: 'PieChart',
     children: [
-      { permCode: 'report:dashboard', title: '工作台', icon: 'Odometer', path: '/dashboard', component: '/src/views/Dashboard.vue', probe: '/report/dashboard' },
-      { permCode: 'report:purchase', title: '采购汇总', icon: 'ShoppingCart', path: '/report/purchase', component: '/src/views/report/PurchaseSummary.vue', probe: '/report/purchase-summary' },
-      { permCode: 'report:sales', title: '销售汇总', icon: 'Sell', path: '/report/sales', component: '/src/views/report/SalesSummary.vue', probe: '/report/sales-summary' },
-      { permCode: 'report:inventory', title: '库存周转', icon: 'Coin', path: '/report/inventory', component: '/src/views/report/InventoryTurnover.vue', probe: '/report/inventory-turnover' },
-      { permCode: 'report:cost', title: '成本趋势', icon: 'TrendCharts', path: '/report/cost-trend', component: '/src/views/report/CostTrend.vue', probe: '/report/cost-trend' }
+      { permCode: 'report:dashboard:list', title: '工作台', icon: 'Odometer', path: '/dashboard', component: '/src/views/Dashboard.vue', probe: '/report/dashboard' },
+      { permCode: 'report:purchase:list', title: '采购汇总', icon: 'ShoppingCart', path: '/report/purchase', component: '/src/views/report/PurchaseSummary.vue', probe: '/report/purchase-summary' },
+      { permCode: 'report:sales:list', title: '销售汇总', icon: 'Sell', path: '/report/sales', component: '/src/views/report/SalesSummary.vue', probe: '/report/sales-summary' },
+      { permCode: 'report:inventory:list', title: '库存周转', icon: 'Coin', path: '/report/inventory', component: '/src/views/report/InventoryTurnover.vue', probe: '/report/inventory-turnover' },
+      { permCode: 'report:cost:list', title: '成本趋势', icon: 'TrendCharts', path: '/report/cost-trend', component: '/src/views/report/CostTrend.vue', probe: '/report/cost-trend' }
     ]
   }
 ]

@@ -5,11 +5,16 @@ import com.erp.common.annotation.DataScope;
 import com.erp.common.annotation.OperationLog;
 import com.erp.common.annotation.RequirePermission;
 import com.erp.common.result.R;
+import com.erp.module.base.dto.BasMaterialSupplierDTO;
+import com.erp.module.base.dto.SupplierBindDTO;
 import com.erp.module.base.dto.MaterialBatchDTO;
 import com.erp.module.base.dto.MaterialPageDTO;
 import com.erp.module.base.dto.MaterialSaveDTO;
 import com.erp.module.base.service.BasMaterialService;
+import com.erp.module.base.service.BasMaterialSupplierService;
+import com.erp.module.base.vo.BasMaterialSupplierVO;
 import com.erp.module.base.vo.BasMaterialVO;
+import com.erp.module.base.vo.MaterialPriceTrendVO;
 import com.erp.module.base.vo.MaterialStockSummaryVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -26,6 +31,7 @@ import java.util.List;
 public class BasMaterialController {
 
     private final BasMaterialService materialService;
+    private final BasMaterialSupplierService materialSupplierService;
 
     /**
      * 分页查询物料列表（统一/page规范，返回VO）
@@ -129,5 +135,34 @@ public class BasMaterialController {
     @OperationLog(module = "基础档案", operation = "物料导出")
     public void export(@Valid MaterialPageDTO dto, HttpServletResponse response) throws IOException {
         materialService.exportExcel(dto, response);
+    }
+
+    /**
+     * 查询物料的所有供货供应商
+     */
+    @GetMapping("/{id}/suppliers")
+    @RequirePermission("base:material:list")
+    public R<List<BasMaterialSupplierVO>> listSuppliers(@PathVariable Long id) {
+        return R.ok(materialSupplierService.listSupplierByMaterialId(id));
+    }
+
+    /**
+     * 绑定供应商到物料（批量）
+     */
+    @PutMapping("/{id}/suppliers")
+    @RequirePermission("base:material:edit")
+    @OperationLog(module = "基础档案", operation = "绑定物料供应商")
+    public R<Void> bindSuppliers(@PathVariable Long id, @RequestBody @Valid SupplierBindDTO dto) {
+        materialSupplierService.saveMaterialSupplier(id, dto.getList());
+        return R.ok();
+    }
+
+    /**
+     * 获取物料价格趋势（从采购订单历史计算）
+     */
+    @GetMapping("/{id}/price-trend")
+    @RequirePermission("base:material:list")
+    public R<List<MaterialPriceTrendVO>> getPriceTrend(@PathVariable Long id) {
+        return R.ok(materialService.getPriceTrend(id));
     }
 }

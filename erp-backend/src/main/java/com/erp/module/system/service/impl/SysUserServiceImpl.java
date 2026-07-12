@@ -170,6 +170,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
 
         List<Long> roleIds = getRoleIdsByUserId(userId);
+        System.out.println("DEBUG - getUserPermSet: userId=" + userId + ", roleIds.size()=" + roleIds.size());
 
         Set<String> permSet = new HashSet<>();
         if (!roleIds.isEmpty()) {
@@ -178,6 +179,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             LambdaQueryWrapper<SysRolePermission> rpWrapper = new LambdaQueryWrapper<>();
             rpWrapper.in(SysRolePermission::getRoleId, roleIds);
             List<SysRolePermission> rpList = sysRolePermissionMapper.selectList(rpWrapper);
+            System.out.println("DEBUG - getUserPermSet: rpList.size()=" + (rpList != null ? rpList.size() : 0));
 
             if (rpList != null && !rpList.isEmpty()) {
                 // 提取所有权限ID，去重
@@ -185,19 +187,26 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                         .map(SysRolePermission::getPermissionId)
                         .distinct()
                         .collect(Collectors.toList());
+                System.out.println("DEBUG - getUserPermSet: permIds.size()=" + permIds.size());
 
                 // 2. 根据权限ID批量查询权限表
                 List<SysPermission> permissions = permissionMapper.selectBatchIds(permIds);
+                System.out.println("DEBUG - getUserPermSet: permissions.size()=" + (permissions != null ? permissions.size() : 0));
 
                 if (permissions != null && !permissions.isEmpty()) {
                     permSet = permissions.stream()
                             .map(SysPermission::getPermCode)
                             .filter(StringUtils::hasText)
                             .collect(Collectors.toSet());
+                    
+                    // 打印菜单级权限
+                    List<String> listPerms = permSet.stream().filter(p -> p.endsWith(":list") || p.endsWith(":view")).sorted().collect(Collectors.toList());
+                    System.out.println("DEBUG - getUserPermSet: menu-level perms=" + listPerms);
                 }
             }
             // ========== 修改结束 ==========
         }
+        System.out.println("DEBUG - getUserPermSet: final permSet.size()=" + permSet.size());
 
         redisTemplate.opsForValue().set(permCacheKey, permSet, CacheKey.PERM_EXPIRE, TimeUnit.SECONDS);
 
@@ -256,7 +265,10 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (user == null) {
             throw new BusinessException(400, "用户名或密码错误");
         }
+        System.out.println("输入的加盐md5密码=" + Md5Util.encrypt(dto.getPassword(), user.getSalt()));
+        System.out.println("数据库密码=" + user.getPassword());
         boolean match = Md5Util.match(dto.getPassword(), user.getSalt(), user.getPassword());
+        System.out.println();
         if (!match) {
             throw new BusinessException(400, "用户名或密码错误");
         }
@@ -264,7 +276,10 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             throw new BusinessException(403, "账号已禁用");
         }
         String token = JwtUtil.createToken(user.getId());
-        redisTemplate.opsForValue().set(CacheKey.USER_TOKEN + user.getId(), token, CacheKey.TOKEN_EXPIRE, TimeUnit.SECONDS);
+        String redisKey = CacheKey.USER_TOKEN + user.getId();
+        redisTemplate.opsForValue().set(redisKey, token, CacheKey.TOKEN_EXPIRE, TimeUnit.SECONDS);
+        System.out.println("[Login] 生成token: " + token);
+        System.out.println("[Login] token存入Redis, key: " + redisKey + ", value: " + token);
         
         getUserPermSet(user.getId());
         

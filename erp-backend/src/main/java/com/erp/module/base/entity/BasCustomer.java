@@ -1,13 +1,13 @@
 package com.erp.module.base.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
-import com.erp.common.entity.BaseEntity;
 import lombok.Data;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Data
 @TableName("bas_customer")
-public class BasCustomer extends BaseEntity {
+public class BasCustomer {
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -28,4 +28,7 @@ public class BasCustomer extends BaseEntity {
     private BigDecimal creditLimit;
 
     private Integer status;
+
+    @TableField(fill = FieldFill.INSERT)
+    private LocalDateTime createTime;
 }

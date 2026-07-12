@@ -1,15 +1,12 @@
 package com.erp.module.purchase.entity;
 
-import com.baomidou.mybatisplus.annotation.IdType;
-import com.baomidou.mybatisplus.annotation.TableId;
-import com.baomidou.mybatisplus.annotation.TableName;
-import com.erp.common.entity.BaseEntity;
+import com.baomidou.mybatisplus.annotation.*;
 import lombok.Data;
 import java.math.BigDecimal;
 
 @Data
 @TableName("pur_order_item")
-public class PurOrderItem extends BaseEntity {
+public class PurOrderItem {
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -26,6 +23,10 @@ public class PurOrderItem extends BaseEntity {
     private BigDecimal amount;
 
     private BigDecimal taxRate;
+
+    private BigDecimal shareFreight;
+
+    private BigDecimal actualUnitCost;
 
     private String remark;
 }

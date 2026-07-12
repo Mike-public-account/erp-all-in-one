@@ -18,6 +18,8 @@ public class MyMetaObjectHandler implements MetaObjectHandler {
         this.strictInsertFill(metaObject, "createTime", LocalDateTime.class, LocalDateTime.now());
         // updateTime：插入时也填充
         this.strictInsertFill(metaObject, "updateTime", LocalDateTime.class, LocalDateTime.now());
+        // isDeleted：插入时默认为0（未删除）
+        this.strictInsertFill(metaObject, "isDeleted", Integer.class, 0);
     }
 
     /**

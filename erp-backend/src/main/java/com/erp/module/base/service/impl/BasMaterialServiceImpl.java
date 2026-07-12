@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.erp.common.exception.BusinessException;
 import com.erp.common.utils.ExcelUtil;
 import com.erp.common.utils.PageConvertUtil;
+import com.erp.module.base.dto.BasMaterialSupplierDTO;
 import com.erp.module.base.dto.MaterialBatchDTO;
 import com.erp.module.base.dto.MaterialPageDTO;
 import com.erp.module.base.dto.MaterialSaveDTO;
@@ -14,7 +15,10 @@ import com.erp.module.base.entity.BasWarehouse;
 import com.erp.module.base.mapper.BasMaterialMapper;
 import com.erp.module.base.mapper.BasWarehouseMapper;
 import com.erp.module.base.service.BasMaterialService;
+import com.erp.module.base.service.BasMaterialSupplierService;
+import com.erp.module.base.vo.BasMaterialSupplierVO;
 import com.erp.module.base.vo.BasMaterialVO;
+import com.erp.module.base.vo.MaterialPriceTrendVO;
 import com.erp.module.base.vo.MaterialStockSummaryVO;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
@@ -25,8 +29,13 @@ import org.springframework.web.multipart.MultipartFile;
 
 import javax.annotation.Resource;
 import javax.servlet.http.HttpServletResponse;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -35,6 +44,8 @@ import java.util.stream.Collectors;
 public class BasMaterialServiceImpl extends ServiceImpl<BasMaterialMapper, BasMaterial> implements BasMaterialService {
     @Resource
     private BasWarehouseMapper warehouseMapper;
+    @Resource
+    private BasMaterialSupplierService materialSupplierService;
 
     @Override
     public Page<BasMaterialVO> pageList(MaterialPageDTO dto) {
@@ -62,6 +73,10 @@ public class BasMaterialServiceImpl extends ServiceImpl<BasMaterialMapper, BasMa
         }
         BasMaterialVO vo = new BasMaterialVO();
         BeanUtils.copyProperties(material, vo);
+
+        List<BasMaterialSupplierVO> supplierList = materialSupplierService.listSupplierByMaterialId(id);
+        vo.setSupplierList(supplierList);
+
         return vo;
     }
 
@@ -76,6 +91,11 @@ public class BasMaterialServiceImpl extends ServiceImpl<BasMaterialMapper, BasMa
         BasMaterial material = new BasMaterial();
         BeanUtils.copyProperties(dto, material);
         save(material);
+
+        if (!CollectionUtils.isEmpty(dto.getSupplierList())) {
+            materialSupplierService.saveMaterialSupplier(material.getId(), dto.getSupplierList());
+        }
+
         return material.getId();
     }
 
@@ -97,11 +117,16 @@ public class BasMaterialServiceImpl extends ServiceImpl<BasMaterialMapper, BasMa
         BeanUtils.copyProperties(dto, material);
         material.setId(id);
         updateById(material);
+
+        if (!CollectionUtils.isEmpty(dto.getSupplierList())) {
+            materialSupplierService.saveMaterialSupplier(id, dto.getSupplierList());
+        }
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteMaterial(Long id) {
+        materialSupplierService.deleteByMaterialId(id);
         removeById(id);
     }
 
@@ -114,10 +139,8 @@ public class BasMaterialServiceImpl extends ServiceImpl<BasMaterialMapper, BasMa
         MaterialStockSummaryVO vo = new MaterialStockSummaryVO();
         BeanUtils.copyProperties(material, vo);
 
-        // 库存字段直接取自物料实体，无需循环仓库/库存表
         vo.setCurrentStock(material.getCurrentStock());
         vo.setLockedStock(material.getLockedStock());
-        vo.setAvailableStock(material.getCurrentStock().subtract(material.getLockedStock()));
 
         return vo;
     }
@@ -125,7 +148,6 @@ public class BasMaterialServiceImpl extends ServiceImpl<BasMaterialMapper, BasMa
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void batchSaveOrUpdate(MaterialBatchDTO batchDTO) {
-        // 把 batch 改为 batchDTO
         List<MaterialSaveDTO> itemList = batchDTO.getList();
         for (MaterialSaveDTO dto : itemList) {
             if (dto.getId() == null) {
@@ -135,7 +157,6 @@ public class BasMaterialServiceImpl extends ServiceImpl<BasMaterialMapper, BasMa
             }
         }
     }
-
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -151,6 +172,7 @@ public class BasMaterialServiceImpl extends ServiceImpl<BasMaterialMapper, BasMa
         Page<BasMaterialVO> voPage = pageList(dto);
         ExcelUtil.export(voPage.getRecords(), BasMaterialVO.class, "物料清单", response);
     }
+
     @Override
     public List<MaterialStockSummaryVO> getAllStockSummary(MaterialPageDTO dto) {
         LambdaQueryWrapper<BasMaterial> wrapper = new LambdaQueryWrapper<>();
@@ -165,11 +187,28 @@ public class BasMaterialServiceImpl extends ServiceImpl<BasMaterialMapper, BasMa
         return list.stream().map(item -> {
             MaterialStockSummaryVO vo = new MaterialStockSummaryVO();
             BeanUtils.copyProperties(item, vo);
-            // 直接赋值库存，去掉循环查询仓库逻辑
             vo.setCurrentStock(item.getCurrentStock());
             vo.setLockedStock(item.getLockedStock());
-            vo.setAvailableStock(item.getCurrentStock().subtract(item.getLockedStock()));
             return vo;
         }).collect(Collectors.toList());
+    }
+
+    @Override
+    public List<MaterialPriceTrendVO> getPriceTrend(Long materialId) {
+        // 根据物料类型选择不同的价格趋势查询
+        BasMaterial material = getById(materialId);
+        if (material == null) {
+            return new ArrayList<>();
+        }
+        
+        // 物料类型：1-原料，2-半成品，3-成品
+        Integer materialType = material.getMaterialType();
+        if (materialType != null && materialType == 3) {
+            // 成品：查询销售订单历史
+            return getBaseMapper().getSalesPriceTrend(materialId);
+        } else {
+            // 原料/半成品：查询采购订单历史
+            return getBaseMapper().getPurchasePriceTrend(materialId);
+        }
     }
 }

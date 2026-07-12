@@ -12,6 +12,8 @@ public class WorkOrderSaveDTO {
     private Long productId;
     @NotNull(message = "计划生产数量不能为空")
     private BigDecimal planQty;
+    /** 来源销售单ID（为空表示独立生产计划） */
+    private Long saleOrderId;
     @NotNull(message = "入库仓库不能为空")
     private Long warehouseId;
     private LocalDateTime planStartTime;

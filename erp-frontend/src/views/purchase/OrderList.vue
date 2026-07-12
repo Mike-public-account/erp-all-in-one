@@ -1,14 +1,14 @@
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { usePagination } from '@/composables/usePagination'
 import {
   pageOrders, getOrder, createOrder, submitOrder, receiptOrder, cancelOrder,
-  auditOrder, listAuditLogs, prepay, pagePrepay, writeOffPrepay, importOrders
+  auditOrder, listAuditLogs, prepay, pagePrepay, writeOffPrepay, importOrders,
+  getSupplierMaterial, calcPurchaseTotal
 } from '@/api/purchase'
 import { pageSuppliers } from '@/api/base/supplier'
 import { pageWarehouses } from '@/api/base/warehouse'
-import { pageMaterials } from '@/api/base/material'
 import { purchaseStatusOptions, purchaseStatusLabels } from '@/utils/dict'
 
 const query = reactive({ orderNo: '', supplierId: null, orderStatus: null, startTime: null, endTime: null })
@@ -29,88 +29,226 @@ const warehouseMap = ref({})
 const supplierOptions = ref([])
 const warehouseOptions = ref([])
 const materialOptions = ref([])
+const supplierMaterialMap = ref({})
 
 async function loadOptions() {
-  const [supRes, whRes, matRes] = await Promise.all([
+  const [supRes, whRes] = await Promise.all([
     pageSuppliers({ pageNum: 1, pageSize: 1000 }),
-    pageWarehouses({ pageNum: 1, pageSize: 1000 }),
-    pageMaterials({ pageNum: 1, pageSize: 1000 })
+    pageWarehouses({ pageNum: 1, pageSize: 1000 })
   ])
   supplierOptions.value = supRes?.records || []
   warehouseOptions.value = whRes?.records || []
-  materialOptions.value = matRes?.records || []
   supplierOptions.value.forEach((s) => (supplierMap.value[s.id] = s.supplierName))
   warehouseOptions.value.forEach((w) => (warehouseMap.value[w.id] = w.warehouseName))
 }
 
-// 新增/编辑
 const dialogVisible = ref(false)
 const submitting = ref(false)
 const isEdit = ref(false)
 const form = reactive(getDefaultForm())
 
 function getDefaultForm() {
-  return { id: null, supplierId: null, warehouseId: null, purchaserId: null, remark: '', itemList: [{ materialId: null, planQty: null, unitPrice: null, taxRate: null, remark: '' }] }
+  return {
+    id: null, supplierId: null, warehouseId: null,
+    remark: '', freightAmount: null,
+    itemList: [{ materialId: null, planQty: null, unitPrice: null, taxRate: null, remark: '', itemAmount: null, shareFreight: null, actualUnitCost: null }]
+  }
 }
+
+const calcResult = reactive({
+  itemTotalAmount: 0,
+  freightAmount: 0,
+  totalAmount: 0
+})
+
+function formatNum(val, decimals = 2) {
+  return Number(val || 0).toFixed(decimals)
+}
+
+function calcTotal() {
+  let itemTotal = 0
+  form.itemList.forEach(row => {
+    const qty = Number(row.planQty || 0)
+    const price = Number(row.unitPrice || 0)
+    row.itemAmount = formatNum(qty * price, 4)
+    itemTotal += qty * price
+  })
+  const freight = Number(form.freightAmount || 0)
+  form.itemList.forEach(row => {
+    const qty = Number(row.planQty || 0)
+    const price = Number(row.unitPrice || 0)
+    const amount = qty * price
+    if (itemTotal === 0) {
+      row.shareFreight = formatNum(0, 4)
+    } else {
+      row.shareFreight = formatNum(freight * (amount / itemTotal), 4)
+    }
+    if (qty > 0) {
+      row.actualUnitCost = formatNum(price + Number(row.shareFreight) / qty, 6)
+    } else {
+      row.actualUnitCost = formatNum(0, 6)
+    }
+  })
+  calcResult.itemTotalAmount = formatNum(itemTotal, 2)
+  calcResult.freightAmount = formatNum(freight, 2)
+  calcResult.totalAmount = formatNum(itemTotal + freight, 2)
+}
+
+async function onSupplierChange() {
+  if (form.itemList.length > 1 || (form.itemList.length === 1 && form.itemList[0].materialId)) {
+    const confirm = await ElMessageBox.confirm('切换供应商将清空当前明细行，确定继续吗？', '提示', { type: 'warning' })
+    if (!confirm) return
+  }
+  form.itemList = [{ materialId: null, planQty: null, unitPrice: null, taxRate: null, remark: '', itemAmount: null, shareFreight: null, actualUnitCost: null }]
+  if (form.supplierId) {
+    try {
+      const materials = await getSupplierMaterial(form.supplierId) || []
+      materialOptions.value = materials
+      supplierMaterialMap.value = {}
+      materialOptions.value.forEach(m => {
+        supplierMaterialMap.value[m.materialId] = m
+      })
+    } catch (e) {
+      materialOptions.value = []
+    }
+  } else {
+    materialOptions.value = []
+  }
+  calcTotal()
+}
+
+function onMaterialChange(row) {
+  if (row.materialId && supplierMaterialMap.value[row.materialId]) {
+    const material = supplierMaterialMap.value[row.materialId]
+    row.unitPrice = material.supplyPrice
+    calcTotal()
+  }
+}
+
+function onPriceChange() {
+  calcTotal()
+}
+
+function onQtyChange() {
+  calcTotal()
+}
+
+function onFreightChange() {
+  calcTotal()
+}
+
+watch(() => form.freightAmount, onFreightChange)
 
 function openAdd() {
   isEdit.value = false
   Object.assign(form, getDefaultForm())
+  materialOptions.value = []
+  calcTotal()
   dialogVisible.value = true
 }
 
 async function openEdit(row) {
   isEdit.value = true
   const detail = await getOrder(row.id)
+  const originalItems = detail.itemList?.length ? detail.itemList.map((i) => ({
+    materialId: i.materialId,
+    planQty: i.planQty,
+    unitPrice: i.unitPrice,
+    taxRate: i.taxRate,
+    remark: i.remark || '',
+    itemAmount: i.amount ?? null,
+    shareFreight: i.shareFreight ?? null,
+    actualUnitCost: i.actualUnitCost ?? null
+  })) : [{ materialId: null, planQty: null, unitPrice: null, taxRate: null, remark: '', itemAmount: null, shareFreight: null, actualUnitCost: null }]
   Object.assign(form, {
     id: detail.id || row.id,
     supplierId: detail.supplierId ?? row.supplierId,
     warehouseId: detail.warehouseId ?? row.warehouseId,
-    purchaserId: detail.purchaserId ?? row.purchaserId,
     remark: detail.remark ?? row.remark ?? '',
-    itemList: detail.itemList?.length ? detail.itemList.map((i) => ({ ...i })) : [{ materialId: null, planQty: null, unitPrice: null, taxRate: null, remark: '' }]
+    freightAmount: detail.freightAmount ?? null,
+    itemList: []
   })
+  if (form.supplierId) {
+    try {
+      const materials = await getSupplierMaterial(form.supplierId) || []
+      materialOptions.value = materials
+      supplierMaterialMap.value = {}
+      materialOptions.value.forEach(m => {
+        supplierMaterialMap.value[m.materialId] = m
+      })
+    } catch (e) {
+      materialOptions.value = []
+    }
+  }
+  form.itemList = originalItems
+  calcTotal()
   dialogVisible.value = true
 }
 
 function addItem() {
-  form.itemList.push({ materialId: null, planQty: null, unitPrice: null, taxRate: null, remark: '' })
+  form.itemList.push({ materialId: null, planQty: null, unitPrice: null, taxRate: null, remark: '', itemAmount: null, shareFreight: null, actualUnitCost: null })
 }
 
 function removeItem(idx) {
   form.itemList.splice(idx, 1)
+  calcTotal()
 }
 
 async function handleSubmit() {
-  if (!form.supplierId || !form.warehouseId) { ElMessage.warning('请选择供应商和仓库'); return }
-  if (!form.itemList.length || form.itemList.some((i) => !i.materialId || !i.planQty || !i.unitPrice)) {
-    ElMessage.warning('请完整填写明细')
-    return
+  if (!form.supplierId) { ElMessage.warning('请选择供应商'); return }
+  if (!form.warehouseId) { ElMessage.warning('请选择仓库'); return }
+  if (!form.itemList.length) { ElMessage.warning('请添加采购明细'); return }
+  for (let i = 0; i < form.itemList.length; i++) {
+    const item = form.itemList[i]
+    if (!item.materialId) { ElMessage.warning(`第${i+1}行请选择物料`); return }
+    if (!item.planQty || Number(item.planQty) <= 0) { ElMessage.warning(`第${i+1}行计划数量必须大于0`); return }
+    if (!item.unitPrice || Number(item.unitPrice) <= 0) { ElMessage.warning(`第${i+1}行单价必须大于0`); return }
   }
   submitting.value = true
   try {
-    await createOrder({ ...form })
+    const submitData = {
+      ...form,
+      itemList: form.itemList.map(item => ({
+        materialId: item.materialId,
+        planQty: Number(item.planQty),
+        unitPrice: Number(item.unitPrice),
+        taxRate: item.taxRate ? Number(item.taxRate) : null,
+        remark: item.remark,
+        shareFreight: Number(item.shareFreight || 0),
+        actualUnitCost: Number(item.actualUnitCost || 0)
+      }))
+    }
+    await createOrder(submitData)
     ElMessage.success(isEdit.value ? '修改成功' : '新增成功')
     dialogVisible.value = false
     await loadData()
+  } catch (error) {
+    // 错误已在响应拦截器中弹出
   } finally {
     submitting.value = false
   }
 }
 
-// 状态操作
 async function handleSubmitOrder(row) {
-  await ElMessageBox.confirm(`确定提交订单「${row.orderNo}」审批吗？`, '提示', { type: 'warning' })
-  await submitOrder(row.id)
-  ElMessage.success('提交成功')
-  await loadData()
+  try {
+    await ElMessageBox.confirm(`确定提交订单「${row.orderNo}」审批吗？`, '提示', { type: 'warning' })
+    await submitOrder(row.id)
+    ElMessage.success('提交成功')
+    await loadData()
+  } catch (error) {
+    // 错误已在响应拦截器中弹出
+  }
 }
 
 async function handleReceipt(row) {
-  await ElMessageBox.confirm(`确定收货订单「${row.orderNo}」吗？`, '提示', { type: 'warning' })
-  await receiptOrder(row.id)
-  ElMessage.success('收货成功')
-  await loadData()
+  try {
+    await ElMessageBox.confirm(`确定收货订单「${row.orderNo}」吗？`, '提示', { type: 'warning' })
+    await receiptOrder(row.id)
+    ElMessage.success('收货成功')
+    await loadData()
+  } catch (error) {
+    // 错误已在响应拦截器中弹出
+  }
 }
 
 async function handleCancel(row) {
@@ -120,7 +258,6 @@ async function handleCancel(row) {
   await loadData()
 }
 
-// 审批
 const auditVisible = ref(false)
 const auditSubmitting = ref(false)
 const auditForm = reactive({ orderId: null, auditorId: null, auditStatus: 1, auditRemark: '' })
@@ -129,15 +266,22 @@ function openAudit(row) {
   auditForm.orderId = row.id
   auditForm.auditorId = null
   auditForm.auditStatus = 1
-  auditForm.auditRemark = ''
+  auditForm.auditRemark = '同意'
   auditVisible.value = true
 }
 
+function onAuditStatusChange() {
+  if (auditForm.auditStatus === 1) {
+    auditForm.auditRemark = '同意'
+  } else {
+    auditForm.auditRemark = '不同意'
+  }
+}
+
 async function submitAudit() {
-  if (!auditForm.auditorId) { ElMessage.warning('请输入审批人ID'); return }
   auditSubmitting.value = true
   try {
-    await auditOrder(auditForm.orderId, { ...auditForm })
+    await auditOrder(auditForm.orderId, { auditStatus: auditForm.auditStatus, auditRemark: auditForm.auditRemark })
     ElMessage.success('审批成功')
     auditVisible.value = false
     await loadData()
@@ -146,7 +290,6 @@ async function submitAudit() {
   }
 }
 
-// 审批记录
 const logVisible = ref(false)
 const logLoading = ref(false)
 const logData = ref([])
@@ -163,7 +306,6 @@ async function openLogs(row) {
   }
 }
 
-// 预付款
 const prepayVisible = ref(false)
 const prepaySubmitting = ref(false)
 const prepayForm = reactive({ orderId: null, prepayAmount: null, remark: '' })
@@ -218,7 +360,6 @@ async function submitWriteOff() {
   await loadPrepayList(prepayForm.orderId)
 }
 
-// 导入
 const importVisible = ref(false)
 const importFile = ref(null)
 const importing = ref(false)
@@ -297,15 +438,17 @@ onMounted(() => {
         <el-table-column prop="totalAmount" label="总金额" width="120" align="right" />
         <el-table-column prop="estimatedArrivalTime" label="预计到货" min-width="160" />
         <el-table-column prop="createTime" label="创建时间" min-width="160" />
-        <el-table-column label="操作" width="340" fixed="right">
+        <el-table-column label="操作" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.orderStatus === 1" v-permission="'purchase:order:submit'" link type="primary" @click="handleSubmitOrder(row)">提交</el-button>
-            <el-button v-if="row.orderStatus === 1" v-permission="'purchase:order:add'" link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button v-if="row.orderStatus === 2" v-permission="'purchase:order:audit'" link type="warning" @click="openAudit(row)">审批</el-button>
-            <el-button v-if="row.orderStatus === 3" v-permission="'purchase:order:receipt'" link type="primary" @click="handleReceipt(row)">收货</el-button>
-            <el-button v-if="row.orderStatus === 3" v-permission="'purchase:order:prepay'" link type="primary" @click="openPrepay(row)">预付款</el-button>
-            <el-button link type="info" @click="openLogs(row)">审批记录</el-button>
-            <el-button v-if="[1,2,3].includes(row.orderStatus)" v-permission="'purchase:order:cancel'" link type="danger" @click="handleCancel(row)">取消</el-button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap">
+              <el-button v-if="row.orderStatus === 1" v-permission="'purchase:order:submit'" size="small" type="primary" @click="handleSubmitOrder(row)">提交</el-button>
+              <el-button v-if="row.orderStatus === 1" v-permission="'purchase:order:edit'" size="small" type="primary" @click="openEdit(row)">编辑</el-button>
+              <el-button v-if="row.orderStatus === 2" v-permission="'purchase:order:review'" size="small" type="warning" @click="openAudit(row)">审批</el-button>
+              <el-button v-if="row.orderStatus === 3" v-permission="'purchase:order:review'" size="small" type="success" @click="handleReceipt(row)">收货</el-button>
+              <el-button v-if="row.orderStatus === 3" v-permission="'purchase:order:detail'" size="small" type="primary" @click="openPrepay(row)">预付款</el-button>
+              <el-button v-permission="'purchase:order:detail'" size="small" type="info" @click="openLogs(row)">审批记录</el-button>
+              <el-button v-if="[1,2,3].includes(row.orderStatus)" v-permission="'purchase:order:delete'" size="small" type="danger" @click="handleCancel(row)">取消</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -322,26 +465,26 @@ onMounted(() => {
     </div>
 
     <!-- 新增/编辑 -->
-    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑采购订单' : '新增采购订单'" width="900px" destroy-on-close>
+    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑采购订单' : '新增采购订单'" width="980px" destroy-on-close>
       <el-form :model="form" label-width="100px">
         <el-row :gutter="16">
-          <el-col :span="12">
+          <el-col :span="8">
             <el-form-item label="供应商" required>
-              <el-select v-model="form.supplierId" placeholder="选择供应商" filterable style="width:100%">
+              <el-select v-model="form.supplierId" placeholder="选择供应商" filterable style="width:100%" @change="onSupplierChange">
                 <el-option v-for="s in supplierOptions" :key="s.id" :label="s.supplierName" :value="s.id" />
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :span="8">
             <el-form-item label="仓库" required>
               <el-select v-model="form.warehouseId" placeholder="选择仓库" style="width:100%">
                 <el-option v-for="w in warehouseOptions" :key="w.id" :label="w.warehouseName" :value="w.id" />
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :span="12">
-            <el-form-item label="采购员ID">
-              <el-input-number v-model="form.purchaserId" :min="1" controls-position="right" style="width:100%" />
+          <el-col :span="8">
+            <el-form-item label="物流费用">
+              <el-input-number v-model="form.freightAmount" :precision="2" :min="0" controls-position="right" style="width:100%" />
             </el-form-item>
           </el-col>
         </el-row>
@@ -350,29 +493,44 @@ onMounted(() => {
         </el-form-item>
         <el-form-item label="采购明细">
           <el-table :data="form.itemList" border size="small">
-            <el-table-column label="物料" min-width="200">
+            <el-table-column label="物料" min-width="220">
               <template #default="{ row }">
-                <el-select v-model="row.materialId" placeholder="选择物料" filterable style="width:100%">
-                  <el-option v-for="m in materialOptions" :key="m.id" :label="`${m.materialCode} - ${m.materialName}`" :value="m.id" />
+                <el-select v-model="row.materialId" placeholder="选择物料" filterable style="width:100%" @change="onMaterialChange(row)">
+                  <el-option v-for="m in materialOptions" :key="m.materialId" :label="`${m.materialCode} - ${m.materialName}`" :value="m.materialId" />
                 </el-select>
               </template>
             </el-table-column>
-            <el-table-column label="计划数量" width="140">
+            <el-table-column label="计划数量" width="120">
               <template #default="{ row }">
-                <el-input-number v-model="row.planQty" :precision="4" :min="0" controls-position="right" size="small" style="width:100%" />
+                <el-input-number v-model="row.planQty" :precision="4" :min="0" controls-position="right" size="small" style="width:100%" @change="onQtyChange" />
               </template>
             </el-table-column>
-            <el-table-column label="单价" width="140">
+            <el-table-column label="单价" width="120">
               <template #default="{ row }">
-                <el-input-number v-model="row.unitPrice" :precision="4" :min="0" controls-position="right" size="small" style="width:100%" />
+                <el-input-number v-model="row.unitPrice" :precision="4" :min="0" controls-position="right" size="small" style="width:100%" @change="onPriceChange" />
               </template>
             </el-table-column>
-            <el-table-column label="税率" width="120">
+            <el-table-column label="物料小计" width="130" align="right">
+              <template #default="{ row }">
+                <span style="color:var(--color-primary);font-weight:500">{{ row.itemAmount || 0 }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="分摊物流" width="120" align="right">
+              <template #default="{ row }">
+                <span>{{ row.shareFreight || 0 }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="实际入库成本" width="140" align="right">
+              <template #default="{ row }">
+                <span style="color:var(--color-success);font-weight:500">{{ row.actualUnitCost || 0 }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="税率" width="100">
               <template #default="{ row }">
                 <el-input-number v-model="row.taxRate" :precision="4" :min="0" controls-position="right" size="small" style="width:100%" />
               </template>
             </el-table-column>
-            <el-table-column label="备注" min-width="120">
+            <el-table-column label="备注" min-width="100">
               <template #default="{ row }">
                 <el-input v-model="row.remark" size="small" />
               </template>
@@ -385,6 +543,22 @@ onMounted(() => {
           </el-table>
           <el-button style="margin-top:8px" size="small" @click="addItem"><el-icon><Plus /></el-icon> 添加行</el-button>
         </el-form-item>
+        <div style="padding:12px;background:var(--bg-surface);border-radius:var(--radius-md);margin-top:8px">
+          <el-row :gutter="32">
+            <el-col :span="8" style="text-align:right">
+              <span style="color:var(--text-secondary);margin-right:8px">物料合计：</span>
+              <span style="font-size:16px;font-weight:600;color:var(--text-primary)">¥ {{ calcResult.itemTotalAmount }}</span>
+            </el-col>
+            <el-col :span="8" style="text-align:right">
+              <span style="color:var(--text-secondary);margin-right:8px">物流费：</span>
+              <span style="font-size:16px;font-weight:600;color:var(--text-primary)">¥ {{ calcResult.freightAmount }}</span>
+            </el-col>
+            <el-col :span="8" style="text-align:right">
+              <span style="color:var(--text-secondary);margin-right:8px">应付总金额：</span>
+              <span style="font-size:20px;font-weight:700;color:var(--color-primary)">¥ {{ calcResult.totalAmount }}</span>
+            </el-col>
+          </el-row>
+        </div>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -395,11 +569,8 @@ onMounted(() => {
     <!-- 审批 -->
     <el-dialog v-model="auditVisible" title="订单审批" width="480px" destroy-on-close>
       <el-form :model="auditForm" label-width="100px">
-        <el-form-item label="审批人ID" required>
-          <el-input-number v-model="auditForm.auditorId" :min="1" controls-position="right" style="width:100%" />
-        </el-form-item>
         <el-form-item label="审批结果" required>
-          <el-radio-group v-model="auditForm.auditStatus">
+          <el-radio-group v-model="auditForm.auditStatus" @change="onAuditStatusChange">
             <el-radio v-for="s in auditStatusOptions" :key="s.value" :value="s.value">{{ s.label }}</el-radio>
           </el-radio-group>
         </el-form-item>
@@ -422,7 +593,7 @@ onMounted(() => {
           :timestamp="log.auditTime"
           :type="log.auditStatus === 1 ? 'success' : 'danger'"
         >
-          <h4>审批人 #{{ log.auditorId }} - {{ auditStatusOptions.find(i=>i.value===log.auditStatus)?.label }}</h4>
+          <h4>审批人 {{ log.auditorName || '系统用户' }} - {{ auditStatusOptions.find(i=>i.value===log.auditStatus)?.label }}</h4>
           <p v-if="log.auditRemark">{{ log.auditRemark }}</p>
         </el-timeline-item>
       </el-timeline>
@@ -468,7 +639,7 @@ onMounted(() => {
                 <el-input-number v-model="writeOffForm.amount" :precision="2" :min="0.01" controls-position="right" style="width:140px" />
               </el-form-item>
               <el-form-item>
-                <el-button v-permission="'purchase:order:writeOff'" type="primary" @click="submitWriteOff">核销</el-button>
+                <el-button v-permission="'purchase:order:detail'" type="primary" @click="submitWriteOff">核销</el-button>
               </el-form-item>
             </el-form>
           </div>

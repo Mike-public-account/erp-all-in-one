@@ -63,8 +63,7 @@ function getDefaultForm() {
     preoccupyType: 1,
     refType: 'PUR_ORDER',
     refId: null,
-    timeoutTime: null,
-    operatorId: null
+    timeoutTime: null
   }
 }
 
@@ -82,7 +81,7 @@ async function openAdd() {
 }
 
 async function submitAdd() {
-  if (!form.materialId || !form.warehouseId || !form.qty || !form.refId || !form.operatorId) {
+  if (!form.materialId || !form.warehouseId || !form.qty || !form.refId) {
     ElMessage.warning('请完整填写必填项')
     return
   }
@@ -144,7 +143,7 @@ onMounted(loadData)
         <span class="title">预占记录</span>
         <div>
           <el-button v-permission="'inventory:preoccupy:add'" type="primary" @click="openAdd"><el-icon><Plus /></el-icon> 新增预占</el-button>
-          <el-button v-permission="'inventory:preoccupy:release'" @click="handleReleaseByRef"><el-icon><Unlock /></el-icon> 按单据释放</el-button>
+          <el-button v-permission="'inventory:preoccupy:edit'" @click="handleReleaseByRef"><el-icon><Unlock /></el-icon> 按单据释放</el-button>
         </div>
       </div>
       <el-table v-loading="loading" :data="tableData" stripe>
@@ -177,12 +176,14 @@ onMounted(loadData)
         <el-table-column prop="releaseTime" label="释放时间" min-width="160" />
         <el-table-column label="操作" width="90" fixed="right">
           <template #default="{ row }">
-            <el-button
-              v-if="row.preoccupyStatus === 1"
-              v-permission="'inventory:preoccupy:release'"
-              link type="warning"
-              @click="handleRelease(row)"
-            >释放</el-button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap">
+              <el-button
+                v-if="row.preoccupyStatus === 1"
+                v-permission="'inventory:preoccupy:edit'"
+                size="small" type="warning"
+                @click="handleRelease(row)"
+              >释放</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -219,9 +220,6 @@ onMounted(loadData)
         </el-form-item>
         <el-form-item v-if="form.preoccupyType === 1" label="超时时间">
           <el-date-picker v-model="form.timeoutTime" type="datetime" placeholder="选择超时释放时间" style="width:100%" value-format="YYYY-MM-DDTHH:mm:ss" />
-        </el-form-item>
-        <el-form-item label="操作人ID" required>
-          <el-input-number v-model="form.operatorId" :min="1" controls-position="right" style="width:100%" />
         </el-form-item>
       </el-form>
       <template #footer>

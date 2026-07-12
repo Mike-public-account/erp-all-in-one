@@ -48,7 +48,7 @@ public class ProWorkOrderController {
      * 领料出库
      */
     @PutMapping("/{id}/pick-material")
-    @RequirePermission("production:workorder:pick")
+    @RequirePermission("production:workorder:start")
     @OperationLog(module = "生产管理", operation = "工单原料领料")
     public R<Void> pickMaterial(@PathVariable Long id, @RequestBody @Valid WorkOrderPickDTO dto) {
         dto.setWorkOrderId(id);
@@ -60,7 +60,7 @@ public class ProWorkOrderController {
      * 完工入库
      */
     @PutMapping("/{id}/finish")
-    @RequirePermission("production:workorder:finish")
+    @RequirePermission("production:workorder:complete")
     @OperationLog(module = "生产管理", operation = "工单完工入库")
     public R<Void> finish(@PathVariable Long id, @RequestBody @Valid WorkOrderFinishDTO dto) {
         dto.setWorkOrderId(id);

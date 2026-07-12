@@ -74,16 +74,23 @@ async function openRealtimePicker() {
 }
 
 // 立即核算
+const calcMonthVisible = ref(false)
+const calcMonth = ref('')
+
 async function handleCalcNow() {
-  ElMessageBox.prompt('请输入核算周期（如 2026-W24）', '立即核算', {
-    inputPattern: /^\d{4}-W\d{1,2}$/,
-    inputErrorMessage: '格式应为 2026-W24'
-  }).then(async ({ value: period }) => {
-    await ElMessageBox.confirm(`确定核算周期「${period}」吗？将先删除该周期旧记录`, '提示', { type: 'warning' })
-    await calcNow(period)
-    ElMessage.success('核算完成')
-    await loadData()
-  }).catch(() => {})
+  calcMonthVisible.value = true
+}
+
+async function doCalc() {
+  if (!calcMonth.value) {
+    ElMessage.warning('请选择核算月份')
+    return
+  }
+  await calcNow(calcMonth.value)
+  ElMessage.success('核算完成')
+  calcMonthVisible.value = false
+  calcMonth.value = ''
+  await loadData()
 }
 
 onMounted(() => {
@@ -102,7 +109,7 @@ onMounted(() => {
           </el-select>
         </el-form-item>
         <el-form-item v-if="activeTab === 'period'" label="周期">
-          <el-input v-model="query.settlePeriod" placeholder="如 2026-W24" clearable style="width:160px" />
+          <el-date-picker v-model="query.settlePeriod" type="month" placeholder="选择月份" value-format="YYYY-MM" style="width:160px" />
         </el-form-item>
         <el-form-item v-else label="日期">
           <el-date-picker v-model="query.startDate" type="date" placeholder="开始" value-format="YYYY-MM-DD" style="width:150px" />
@@ -123,8 +130,8 @@ onMounted(() => {
           <el-tab-pane label="按周期" name="period" />
         </el-tabs>
         <div>
-          <el-button v-permission="'finance:cost:list'" @click="openRealtimePicker"><el-icon><Search /></el-icon> 实时成本</el-button>
-          <el-button v-permission="'finance:cost:list'" type="primary" @click="handleCalcNow"><el-icon><Tools /></el-icon> 立即核算</el-button>
+          <el-button v-permission="'finance:cost:calc'" @click="openRealtimePicker"><el-icon><Search /></el-icon> 实时成本</el-button>
+          <el-button v-permission="'finance:cost:calc'" type="primary" @click="handleCalcNow"><el-icon><Tools /></el-icon> 立即核算</el-button>
         </div>
       </div>
       <el-table v-loading="loading" :data="tableData" stripe>
@@ -145,9 +152,11 @@ onMounted(() => {
         <el-table-column prop="grossMargin" label="毛利率(%)" width="110" align="right" />
         <el-table-column prop="calcTime" label="核算时间" min-width="160" />
         <el-table-column prop="remark" label="备注" min-width="120" show-overflow-tooltip />
-        <el-table-column label="操作" width="110" fixed="right">
+        <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openRealtime(row)">实时成本</el-button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap">
+              <el-button v-permission="'finance:cost:calc'" size="small" type="primary" @click="openRealtime(row)">实时成本</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -172,6 +181,25 @@ onMounted(() => {
         </div>
         <div style="color:var(--text-secondary);margin-top:8px;font-size:13px">来自物料加权平均成本</div>
       </div>
+    </el-dialog>
+
+    <!-- 立即核算弹窗 -->
+    <el-dialog v-model="calcMonthVisible" title="立即核算" width="420px" destroy-on-close>
+      <el-form label-width="80px">
+        <el-form-item label="核算月份" required>
+          <el-date-picker 
+            v-model="calcMonth" 
+            type="month" 
+            placeholder="选择月份" 
+            value-format="YYYY-MM" 
+            style="width:100%"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="calcMonthVisible = false">取消</el-button>
+        <el-button type="primary" @click="doCalc">确定核算</el-button>
+      </template>
     </el-dialog>
   </div>
 </template>

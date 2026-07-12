@@ -16,6 +16,7 @@ import com.erp.module.base.entity.BasWarehouse;
 import com.erp.module.base.mapper.BasCustomerMapper;
 import com.erp.module.base.mapper.BasMaterialMapper;
 import com.erp.module.base.mapper.BasWarehouseMapper;
+import com.erp.module.finance.service.CostCalcService;
 import com.erp.module.inventory.dto.StockOccupyDTO;
 import com.erp.module.inventory.service.StockService;
 import com.erp.module.sales.constant.SalesOrderStatusEnum;
@@ -53,6 +54,7 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalOrderMapper, SalOrder>
     private final BasWarehouseMapper warehouseMapper;
     private final StockService stockService;
     private final LogisticsService logisticsService;
+    private  final CostCalcService costCalcService;
 
     @Override
     public Page<SalOrderVO> pageList(SalesOrderPageDTO dto) {
@@ -103,24 +105,27 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalOrderMapper, SalOrder>
         List<SalOrderItem> itemList = dto.getItemList().stream().map(itemDto->{
             SalOrderItem item = BeanCopyUtil.copy(itemDto, SalOrderItem.class);
             item.setOrderId(orderId);
-            BasMaterial mat = materialMapper.selectById(itemDto.getMaterialId());
-            item.setUnitCost(mat.getAvgCost());
+            // 移除废弃 mat.getAvgCost()，调用实时加权成本接口
+            BigDecimal realUnitCost = costCalcService.getRealtimeCost(itemDto.getMaterialId());
+            item.setUnitCost(realUnitCost);
             item.setAmount(itemDto.getPlanQty().multiply(itemDto.getUnitPrice()));
             item.setShippedQty(BigDecimal.ZERO);
             return item;
         }).toList();
         for (SalOrderItem item : itemList) {
             itemMapper.insert(item);
-        }
-        // 预出库库存
-        for(SalOrderItem item : itemList) {
-            StockOccupyDTO occ = new StockOccupyDTO();
-            occ.setMaterialId(item.getMaterialId());
-            occ.setWarehouseId(dto.getWarehouseId());
-            occ.setQty(item.getPlanQty());
-            occ.setRefType("SALE_ORDER");
-            occ.setRefId(orderId);
-            stockService.preOccupy(occ);
+            
+            // 预占成品库存（materialType=3的成品需要预占）
+            BasMaterial mat = materialMapper.selectById(item.getMaterialId());
+            if (mat != null && mat.getMaterialType() == 3) {
+                StockOccupyDTO occupyDTO = new StockOccupyDTO();
+                occupyDTO.setMaterialId(item.getMaterialId());
+                occupyDTO.setWarehouseId(order.getWarehouseId());
+                occupyDTO.setQty(item.getPlanQty());
+                occupyDTO.setRefType("SALE_ORDER");
+                occupyDTO.setRefId(order.getId());
+                stockService.preOccupy(occupyDTO);
+            }
         }
         // 状态改为待出库
         order.setOrderStatus(SalesOrderStatusEnum.PENDING_SHIP.getCode());
@@ -135,7 +140,7 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalOrderMapper, SalOrder>
         if(!SalesOrderStatusEnum.PENDING_SHIP.getCode().equals(order.getOrderStatus())) {
             throw new BusinessException("仅待出库可取消");
         }
-        stockService.releasePreoccupyByRef(id, "SALE_ORDER");
+        // 销售订单不预占库存，无需释放
         order.setOrderStatus(SalesOrderStatusEnum.CANCEL.getCode());
         updateById(order);
     }
@@ -236,16 +241,20 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalOrderMapper, SalOrder>
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void importExcel(MultipartFile file) throws Exception {
-        // Excel导入
+        // 导入销售订单数据（简单实现，实际生产中需根据Excel模板映射字段）
+        List<SalesOrderSaveDTO> dtoList = com.erp.common.utils.ExcelUtil.importExcel(file, SalesOrderSaveDTO.class);
+        for (SalesOrderSaveDTO dto : dtoList) {
+            createOrder(dto, SecurityUtil.getUserId());
+        }
     }
 
     // 实体转VO
     private SalOrderVO convertVO(SalOrder order) {
         SalOrderVO vo = BeanCopyUtil.copy(order, SalOrderVO.class);
         BasCustomer cus = customerMapper.selectById(order.getCustomerId());
-        vo.setCustomerName(cus.getCustomerName());
+        vo.setCustomerName(cus != null ? cus.getCustomerName() : "客户已删除");
         BasWarehouse wh = warehouseMapper.selectById(order.getWarehouseId());
-        vo.setWarehouseName(wh.getWarehouseName());
+        vo.setWarehouseName(wh != null ? wh.getWarehouseName() : "仓库已删除");
         // 状态文本
         for(SalesOrderStatusEnum s : SalesOrderStatusEnum.values()) {
             if(s.getCode().equals(order.getOrderStatus())) vo.setStatusText(s.getDesc());
@@ -255,9 +264,15 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalOrderMapper, SalOrder>
         List<SalOrderItemVO> itemVos = items.stream().map(i->{
             SalOrderItemVO iv = BeanCopyUtil.copy(i, SalOrderItemVO.class);
             BasMaterial mat = materialMapper.selectById(i.getMaterialId());
-            iv.setMaterialCode(mat.getMaterialCode());
-            iv.setMaterialName(mat.getMaterialName());
-            iv.setUnit(mat.getUnit());
+            if (mat != null) {
+                iv.setMaterialCode(mat.getMaterialCode());
+                iv.setMaterialName(mat.getMaterialName());
+                iv.setUnit(mat.getUnit());
+            } else {
+                iv.setMaterialCode("物料已删除");
+                iv.setMaterialName("物料已删除");
+                iv.setUnit("");
+            }
             return iv;
         }).collect(Collectors.toList());
         vo.setItemList(itemVos);
@@ -293,5 +308,19 @@ public class SalesOrderServiceImpl extends ServiceImpl<SalOrderMapper, SalOrder>
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         // 毛利 = 销售总额 - 总成本
         return totalSale.subtract(totalCost);
+    }
+
+    @Override
+    public Page<SalOrderVO> listPendingWorkOrder(SalesOrderPageDTO dto) {
+        Page<SalOrder> page = new Page<>(dto.getPageNum(), dto.getPageSize());
+        LambdaQueryWrapper<SalOrder> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(SalOrder::getIsDeleted, 0);
+        // 支持按订单号模糊查询
+        if (StringUtils.hasText(dto.getOrderNo())) {
+            wrapper.like(SalOrder::getOrderNo, dto.getOrderNo());
+        }
+        wrapper.orderByDesc(SalOrder::getCreateTime);
+        Page<SalOrder> entityPage = baseMapper.selectPage(page, wrapper);
+        return PageConvertUtil.convert(entityPage, this::convertVO);
     }
 }

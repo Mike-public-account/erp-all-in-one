@@ -9,9 +9,13 @@ import java.util.List;
 public class WorkOrderVO {
     private Long id;
     private String workOrderNo;
-    private Long productMaterialId;
-    private String productMaterialName;
-    private String productMaterialCode;
+    private Long productId;
+    private String productName;
+    private String productCode;
+    /** 来源销售单ID */
+    private Long saleOrderId;
+    /** 来源销售单号 */
+    private String saleOrderNo;
     private BigDecimal planQty;
     private BigDecimal finishQty;
     private Integer orderStatus;

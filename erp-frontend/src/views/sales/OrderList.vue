@@ -3,7 +3,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { usePagination } from '@/composables/usePagination'
 import {
-  pageOrders, getOrder, createOrder, cancelOrder, shipOrder, paymentOrder,
+  pageOrders, getOrder, createOrder, cancelOrder, shipOrder, shipOrderFull, paymentOrder,
   creditWarning, exportOrders, getGross, importOrders
 } from '@/api/sales'
 import { pageCustomers } from '@/api/base/customer'
@@ -90,37 +90,67 @@ async function handleSubmit() {
     ElMessage.success('新增成功')
     dialogVisible.value = false
     await loadData()
+  } catch (error) {
+    // 错误已在响应拦截器中弹出
   } finally {
     submitting.value = false
   }
 }
 
 async function handleCancel(row) {
-  await ElMessageBox.confirm(`确定取消订单「${row.orderNo}」吗？`, '提示', { type: 'warning' })
-  await cancelOrder(row.id)
-  ElMessage.success('取消成功')
-  await loadData()
+  try {
+    await ElMessageBox.confirm(`确定取消订单「${row.orderNo}」吗？`, '提示', { type: 'warning' })
+    await cancelOrder(row.id)
+    ElMessage.success('取消成功')
+    await loadData()
+  } catch (error) {
+    // 错误已在响应拦截器中弹出
+  }
 }
 
 // 发货
 const shipVisible = ref(false)
 const shipSubmitting = ref(false)
-const shipForm = reactive({ orderId: null, warehouseId: null })
+const shipForm = reactive({ orderId: null, warehouseId: null, logisticsCompany: '', trackingNo: '', freightAmount: null, itemList: [] })
 
-function openShip(row) {
+async function openShip(row) {
   shipForm.orderId = row.id
   shipForm.warehouseId = null
+  shipForm.logisticsCompany = ''
+  shipForm.trackingNo = ''
+  shipForm.freightAmount = null
+  shipForm.itemList = []
+  // 获取订单详情，构建出库明细
+  try {
+    const detail = await getOrder(row.id)
+    const items = detail.itemList || []
+    shipForm.itemList = items.map(item => ({
+      itemId: item.id,
+      shipQty: item.planQty - (item.shippedQty || 0)
+    }))
+    // 默认使用订单的仓库
+    if (detail.warehouseId) {
+      shipForm.warehouseId = detail.warehouseId
+    }
+  } catch (e) {
+    ElMessage.warning('加载订单明细失败')
+  }
   shipVisible.value = true
 }
 
 async function submitShip() {
   if (!shipForm.warehouseId) { ElMessage.warning('请选择仓库'); return }
+  if (!shipForm.logisticsCompany) { ElMessage.warning('请输入物流公司'); return }
+  if (!shipForm.itemList.length) { ElMessage.warning('订单无出库明细'); return }
   shipSubmitting.value = true
   try {
-    await shipOrder(shipForm.orderId, shipForm.warehouseId)
+    await shipOrderFull(shipForm)
     ElMessage.success('发货成功')
     shipVisible.value = false
     await loadData()
+  } catch (error) {
+    // 拦截器已处理错误提示，此处不需要重复提示
+    console.error('submitShip error:', error)
   } finally {
     shipSubmitting.value = false
   }
@@ -230,8 +260,8 @@ onMounted(() => {
         </el-tabs>
         <div>
           <el-button v-permission="'sales:order:add'" type="primary" @click="openAdd"><el-icon><Plus /></el-icon> 新增</el-button>
-          <el-button v-permission="'sales:order:import'" @click="importVisible = true"><el-icon><Upload /></el-icon> 导入</el-button>
-          <el-button v-permission="'sales:order:export'" @click="handleExport"><el-icon><Download /></el-icon> 导出</el-button>
+          <el-button v-permission="'sales:order:detail'" @click="importVisible = true"><el-icon><Upload /></el-icon> 导入</el-button>
+          <el-button v-permission="'sales:order:detail'" @click="handleExport"><el-icon><Download /></el-icon> 导出</el-button>
         </div>
       </div>
       <el-table v-loading="loading" :data="tableData" stripe>
@@ -253,12 +283,14 @@ onMounted(() => {
         <el-table-column prop="discountAmount" label="折扣" width="100" align="right" />
         <el-table-column prop="actualAmount" label="实付" width="120" align="right" />
         <el-table-column prop="createTime" label="创建时间" min-width="160" />
-        <el-table-column label="操作" width="280" fixed="right">
+        <el-table-column label="操作" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.orderStatus === 2" v-permission="'sales:order:ship'" link type="primary" @click="openShip(row)">发货</el-button>
-            <el-button v-if="row.orderStatus !== 6 && row.paymentStatus !== 3" v-permission="'sales:order:payment'" link type="primary" @click="openPay(row)">收款</el-button>
-            <el-button link type="info" @click="handleGross(row)">毛利</el-button>
-            <el-button v-if="[1,2,3].includes(row.orderStatus)" v-permission="'sales:order:cancel'" link type="danger" @click="handleCancel(row)">取消</el-button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap">
+              <el-button v-if="row.orderStatus === 2" v-permission="'sales:order:submit'" size="small" type="primary" @click="openShip(row)">发货</el-button>
+              <el-button v-if="row.orderStatus !== 6 && row.paymentStatus !== 3" v-permission="'sales:order:review'" size="small" type="success" @click="openPay(row)">收款</el-button>
+              <el-button v-permission="'sales:order:detail'" size="small" type="info" @click="handleGross(row)">毛利</el-button>
+              <el-button v-if="row.orderStatus === 2" v-permission="'sales:order:delete'" size="small" type="danger" @click="handleCancel(row)">取消</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -346,12 +378,21 @@ onMounted(() => {
     </el-dialog>
 
     <!-- 发货 -->
-    <el-dialog v-model="shipVisible" title="订单发货" width="440px" destroy-on-close>
+    <el-dialog v-model="shipVisible" title="订单发货" width="520px" destroy-on-close>
       <el-form :model="shipForm" label-width="100px">
         <el-form-item label="发货仓库" required>
           <el-select v-model="shipForm.warehouseId" placeholder="选择仓库" style="width:100%">
             <el-option v-for="w in warehouseOptions" :key="w.id" :label="w.warehouseName" :value="w.id" />
           </el-select>
+        </el-form-item>
+        <el-form-item label="物流公司" required>
+          <el-input v-model="shipForm.logisticsCompany" placeholder="请输入物流公司名称" style="width:100%" />
+        </el-form-item>
+        <el-form-item label="运单号">
+          <el-input v-model="shipForm.trackingNo" placeholder="请输入运单号" style="width:100%" />
+        </el-form-item>
+        <el-form-item label="运费金额">
+          <el-input-number v-model="shipForm.freightAmount" :precision="2" :min="0" controls-position="right" style="width:100%" placeholder="实际运费" />
         </el-form-item>
       </el-form>
       <template #footer>

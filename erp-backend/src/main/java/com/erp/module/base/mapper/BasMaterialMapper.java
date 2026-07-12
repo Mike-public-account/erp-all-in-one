@@ -1,8 +1,10 @@
 package com.erp.module.base.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+
 import com.erp.module.base.dto.MaterialPageDTO;
 import com.erp.module.base.entity.BasMaterial;
+import com.erp.module.base.vo.MaterialPriceTrendVO;
 import com.erp.module.base.vo.MaterialStockSummaryVO;
 import com.erp.module.report.vo.InventoryTurnoverVO;
 import org.apache.ibatis.annotations.Mapper;
@@ -47,6 +49,16 @@ public interface BasMaterialMapper extends BaseMapper<BasMaterial> {
     """)
     Long countSafetyWarning();
 
+    /**
+     * 统计库存总数量（当前库存之和）
+     */
+    @Select("""
+        SELECT IFNULL(SUM(m.current_stock), 0) 
+        FROM bas_material m
+        WHERE m.is_deleted = 0
+    """)
+    java.math.BigDecimal sumInventoryValue();
+
 
     /**
      * 区间库存周转率计算
@@ -79,11 +91,13 @@ public interface BasMaterialMapper extends BaseMapper<BasMaterial> {
             GROUP BY material_id
         ) out_record ON m.id = out_record.material_id
         WHERE m.is_deleted = 0
+          AND (#{materialId} IS NULL OR m.id = #{materialId})
         ORDER BY turnoverRate DESC
     """)
     List<InventoryTurnoverVO.Item> calcTurnoverRate(
             @Param("start") LocalDate startDate,
-            @Param("end") LocalDate endDate
+            @Param("end") LocalDate endDate,
+            @Param("materialId") Long materialId
     );
 
     @Select("""
@@ -96,9 +110,7 @@ public interface BasMaterialMapper extends BaseMapper<BasMaterial> {
         m.material_type materialType,
         m.current_stock currentStock,
         m.locked_stock lockedStock,
-        m.available_stock availableStock,
         m.safety_stock safetyStock,
-        m.avg_cost avgCost,
         IFNULL(inSum.inQty,0) totalInQty,
         IFNULL(outSum.outQty,0) totalOutQty
     FROM bas_material m
@@ -117,4 +129,52 @@ public interface BasMaterialMapper extends BaseMapper<BasMaterial> {
     WHERE m.is_deleted = 0
 """)
     List<MaterialStockSummaryVO> selectStockSummary(@Param("dto") MaterialPageDTO dto);
+
+    /**
+     * 获取物料采购价格趋势（原料/半成品）
+     * 按采购日期和供应商分组，计算平均到货单价（含物流分摊）
+     */
+    @Select("""
+        SELECT
+            po.create_time AS date,
+            bs.supplier_name AS supplierName,
+            MAX(bs.address) AS supplierAddress,
+            ROUND(AVG(poi.unit_price + IFNULL(poi.share_freight / poi.plan_qty, 0)), 4) AS avgUnitPrice,
+            SUM(poi.arrived_qty) AS totalQty
+        FROM pur_order_item poi
+        LEFT JOIN pur_order po ON poi.order_id = po.id
+        LEFT JOIN bas_supplier bs ON po.supplier_id = bs.id
+        WHERE poi.material_id = #{materialId}
+          AND po.is_deleted = 0
+          AND po.order_status IN (4, 5)  -- 仅统计部分完成/全部完成的订单（已有实际到货）
+          AND poi.plan_qty > 0
+          AND poi.arrived_qty > 0            -- 仅统计有实际到货的明细
+        GROUP BY po.id, po.create_time, bs.supplier_name
+        ORDER BY po.create_time DESC
+    """)
+    List<MaterialPriceTrendVO> getPurchasePriceTrend(@Param("materialId") Long materialId);
+
+    /**
+     * 获取成品销售价格趋势（成品）
+     * 按销售日期分组，计算平均销售单价
+     */
+    @Select("""
+        SELECT
+            so.create_time AS date,
+            bc.customer_name AS supplierName,
+            MAX(bc.shipping_address) AS supplierAddress,
+            ROUND(AVG(si.unit_price), 4) AS avgUnitPrice,
+            SUM(si.shipped_qty) AS totalQty
+        FROM sal_order_item si
+        LEFT JOIN sal_order so ON si.order_id = so.id
+        LEFT JOIN bas_customer bc ON so.customer_id = bc.id
+        WHERE si.material_id = #{materialId}
+          AND so.is_deleted = 0
+          AND so.order_status IN (3, 4)  -- 仅统计部分出库/全部出库的订单（已有实际发货）
+          AND si.plan_qty > 0
+          AND si.shipped_qty > 0            -- 仅统计有实际发货的明细
+        GROUP BY so.id, so.create_time, bc.customer_name
+        ORDER BY so.create_time DESC
+    """)
+    List<MaterialPriceTrendVO> getSalesPriceTrend(@Param("materialId") Long materialId);
 }

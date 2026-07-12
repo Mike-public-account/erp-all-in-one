@@ -2,8 +2,10 @@ package com.erp.module.base.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
 import com.erp.common.entity.BaseEntity;
+import com.erp.module.base.vo.BasMaterialSupplierVO;
 import lombok.Data;
 import java.math.BigDecimal;
+import java.util.List;
 
 @Data
 @TableName("bas_material")
@@ -29,9 +31,11 @@ public class BasMaterial extends BaseEntity {
 
     private BigDecimal safetyStock;
 
-    private BigDecimal avgCost;
-
-    private BigDecimal lastPurchasePrice;
-
     private Integer status;
+
+    @TableField(exist = false)
+    private List<BasMaterialSupplierVO> supplierList;
+
+    @TableField(exist = false)
+    private BigDecimal avgSupplyPrice;
 }

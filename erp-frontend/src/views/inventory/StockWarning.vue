@@ -92,9 +92,11 @@ onMounted(() => {
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="110" fixed="right">
+        <el-table-column label="操作" width="90" fixed="right">
           <template #default="{ row }">
-            <el-button v-permission="'inventory:stock:adjust'" link type="primary" @click="openAdjust(row)">补货</el-button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap">
+              <el-button v-permission="'inventory:warning:set'" size="small" type="primary" @click="openAdjust(row)">补货</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>

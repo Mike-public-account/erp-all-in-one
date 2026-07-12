@@ -10,7 +10,6 @@
             SUM(total_material_cost) AS total_material_cost
         FROM pro_work_order
         WHERE actual_end_time BETWEEN #{start} AND #{end}
-          AND is_deleted = 0
         GROUP BY product_id
     </select>
 

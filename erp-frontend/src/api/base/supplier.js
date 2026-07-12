@@ -21,3 +21,11 @@ export function updateSupplier(id, data) {
 export function deleteSupplier(id) {
   return request.delete(`${BASE}/${id}`)
 }
+
+export function getSupplierMaterials(supplierId) {
+  return request.get(`${BASE}/${supplierId}/materials`)
+}
+
+export function bindSupplierMaterials(supplierId, data) {
+  return request.put(`${BASE}/${supplierId}/materials`, data)
+}

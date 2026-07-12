@@ -91,14 +91,16 @@ onMounted(() => {
         <el-table-column prop="supplierName" label="推荐供应商" min-width="140" />
         <el-table-column prop="refPrice" label="参考价" width="100" align="right" />
         <el-table-column prop="calcTime" label="计算时间" min-width="160" />
-        <el-table-column label="操作" width="120" fixed="right">
+        <el-table-column label="操作" width="100" fixed="right">
           <template #default="{ row }">
-            <el-button
-              v-if="row.urgencyLevel !== 3"
-              v-permission="'purchase:order:add'"
-              link type="primary"
-              @click="gotoPurchase(row)"
-            >去采购</el-button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap">
+              <el-button
+                v-if="row.urgencyLevel !== 3"
+                v-permission="'purchase:order:add'"
+                size="small" type="primary"
+                @click="gotoPurchase(row)"
+              >去采购</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>

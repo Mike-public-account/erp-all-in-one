@@ -3,14 +3,11 @@ import { downloadFile } from '@/utils/download'
 
 const BOM = '/production/bom'
 const WO = '/production/work-orders'
+const SO = '/sales/orders'
 
 // ===== BOM =====
 export function pageBom(params) {
   return request.get(BOM, { params })
-}
-
-export function getBom(id) {
-  return request.get(`${BOM}/${id}`)
 }
 
 export function addBom(data) {
@@ -31,6 +28,13 @@ export function listBomByProduct(productId) {
 
 export function calcCost(productId) {
   return request.get(`${BOM}/${productId}/calc-cost`)
+}
+
+/**
+ * 获取成品物料列表及BOM配置状态（供BOM管理主页面使用）
+ */
+export function listProductsWithBomStatus() {
+  return request.get(`${BOM}/products`)
 }
 
 // ===== 工单 =====
@@ -64,4 +68,9 @@ export function batchCancelWorkOrders(ids) {
 
 export function exportWorkOrders(params) {
   return downloadFile(`${WO}/export`, params, '生产工单台账.xlsx')
+}
+
+// ===== 销售订单（供生产模块使用） =====
+export function pagePendingWorkOrders(params) {
+  return request.get(`${SO}/pending-work-order`, { params })
 }

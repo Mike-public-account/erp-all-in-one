@@ -1,11 +1,15 @@
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, nextTick, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import * as echarts from 'echarts'
 import { usePagination } from '@/composables/usePagination'
 import {
   pageMaterials, addMaterial, updateMaterial, deleteMaterial,
-  getStockSummary, importMaterials, exportMaterials
+  getStockSummary, importMaterials, exportMaterials,
+  getMaterialSuppliers, bindMaterialSuppliers,
+  getMaterialPriceTrend
 } from '@/api/base/material'
+import { pageSuppliers } from '@/api/base/supplier'
 import { materialTypeOptions, materialTypeLabel, statusOptions, statusLabel } from '@/utils/dict'
 
 const query = reactive({ keyword: '', materialType: null, status: null })
@@ -19,14 +23,31 @@ function handleReset() {
   handleSearch()
 }
 
-// 新增/编辑
+const supplierOptions = ref([])
+const supplierMap = ref({})
+
+async function loadSupplierOptions() {
+  const res = await pageSuppliers({ pageNum: 1, pageSize: 1000 })
+  supplierOptions.value = res?.records || []
+  supplierOptions.value.forEach((s) => (supplierMap.value[s.id] = s.supplierName))
+}
+
 const dialogVisible = ref(false)
+const detailDialogVisible = ref(false)
 const submitting = ref(false)
 const isEdit = ref(false)
 const form = reactive(getDefaultForm())
+const detailForm = reactive(getDefaultForm())
 
 function getDefaultForm() {
-  return { id: null, materialCode: '', materialName: '', materialType: null, unit: '', spec: '', lastPurchasePrice: null, safetyStock: null, status: 1 }
+  return {
+    id: null, materialCode: '', materialName: '', materialType: null, unit: '', spec: '',
+    safetyStock: null, status: 1, supplierList: []
+  }
+}
+
+function getDefaultSupplierRow() {
+  return { supplierId: null, leadDay: null, minOrderQty: null, isMain: 0, remark: '' }
 }
 
 function openAdd() {
@@ -35,14 +56,58 @@ function openAdd() {
   dialogVisible.value = true
 }
 
-function openEdit(row) {
+async function openDetail(row) {
+  try {
+    const res = await getMaterialSuppliers(row.id) || []
+    Object.assign(detailForm, {
+      id: row.id, materialCode: row.materialCode, materialName: row.materialName,
+      materialType: row.materialType, unit: row.unit, spec: row.spec,
+      safetyStock: row.safetyStock, status: row.status,
+      supplierList: res.map(s => ({
+        supplierId: s.supplierId,
+        supplierName: s.supplierName,
+        supplierCode: s.supplierCode,
+        leadDay: s.leadDay,
+        minOrderQty: s.minOrderQty,
+        isMain: s.isMain,
+        remark: s.remark || ''
+      }))
+    })
+    detailDialogVisible.value = true
+  } catch (e) {
+    ElMessage.error('获取详情失败')
+  }
+}
+
+async function openEdit(row) {
   isEdit.value = true
   Object.assign(form, {
     id: row.id, materialCode: row.materialCode, materialName: row.materialName,
     materialType: row.materialType, unit: row.unit, spec: row.spec,
-    lastPurchasePrice: row.lastPurchasePrice, safetyStock: row.safetyStock, status: row.status
+    safetyStock: row.safetyStock, status: row.status,
+    supplierList: []
   })
+  try {
+      const suppliers = await getMaterialSuppliers(row.id) || []
+      form.supplierList = suppliers.map(s => ({
+        supplierId: s.supplierId,
+        leadDay: s.leadDay,
+        minOrderQty: s.minOrderQty,
+        isMain: s.isMain,
+        remark: s.remark || ''
+      }))
+    } catch (e) {
+      form.supplierList = []
+    }
   dialogVisible.value = true
+}
+
+function addSupplierRow() {
+  form.supplierList.push(getDefaultSupplierRow())
+}
+
+function removeSupplierRow(idx) {
+  form.supplierList.splice(idx, 1)
 }
 
 async function handleSubmit() {
@@ -50,13 +115,21 @@ async function handleSubmit() {
   try {
     if (isEdit.value) {
       await updateMaterial(form.id, { ...form })
+      if (form.supplierList.length) {
+        await bindMaterialSuppliers(form.id, { list: form.supplierList })
+      }
       ElMessage.success('修改成功')
     } else {
-      await addMaterial({ ...form })
+      const res = await addMaterial({ ...form })
+      if (form.supplierList.length) {
+        await bindMaterialSuppliers(res, { list: form.supplierList })
+      }
       ElMessage.success('新增成功')
     }
     dialogVisible.value = false
     await loadData()
+  } catch (error) {
+    // 错误已在响应拦截器中弹出，此处只需阻止错误向上传播
   } finally {
     submitting.value = false
   }
@@ -69,7 +142,6 @@ async function handleDelete(row) {
   await loadData()
 }
 
-// 库存摘要
 const stockVisible = ref(false)
 const stockLoading = ref(false)
 const stockData = ref(null)
@@ -84,7 +156,126 @@ async function openStock(row) {
   }
 }
 
-// 导入
+const priceVisible = ref(false)
+const priceLoading = ref(false)
+const priceData = ref([])
+const currentMaterial = ref(null)
+const chartRef = ref(null)
+let chartInstance = null
+
+async function openPrice(row) {
+  currentMaterial.value = row
+  priceVisible.value = true
+  priceLoading.value = true
+  try {
+    const res = await getMaterialPriceTrend(row.id)
+    priceData.value = Array.isArray(res) ? res : (res?.records || [])
+  } finally {
+    priceLoading.value = false
+  }
+}
+
+function initChart() {
+  if (!chartRef.value) return
+  if (chartInstance) {
+    chartInstance.dispose()
+  }
+  chartInstance = echarts.init(chartRef.value)
+  updateChart()
+}
+
+function updateChart() {
+  if (!chartInstance || !priceData.value.length) return
+
+  // 按客户/供应商分组
+  const partners = [...new Set(priceData.value.map(item => item.supplierName))]
+  const dates = [...new Set(priceData.value.map(item => item.date))].sort()
+
+  const series = partners.map(partner => {
+    const data = dates.map(date => {
+      const item = priceData.value.find(d => d.date === date && d.supplierName === partner)
+      return item ? Number(item.avgUnitPrice) : null
+    })
+    return {
+      name: partner,
+      type: 'line',
+      data: data,
+      smooth: true,
+      symbol: 'circle',
+      symbolSize: 6,
+      lineStyle: { width: 2 },
+      emphasis: { focus: 'series' }
+    }
+  })
+
+  const option = {
+    tooltip: {
+      trigger: 'axis',
+      formatter: function(params) {
+        let result = `<div style="font-weight:bold;margin-bottom:8px">${params[0].axisValue}</div>`
+        params.forEach(param => {
+          if (param.value !== null) {
+            result += `<div style="display:flex;align-items:center;margin:4px 0">
+              <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${param.color};margin-right:8px"></span>
+              <span>${param.seriesName}: ¥${param.value}</span>
+            </div>`
+          }
+        })
+        return result
+      }
+    },
+    legend: {
+      data: partners,
+      bottom: 0,
+      type: 'scroll'
+    },
+    grid: {
+      left: '3%',
+      right: '4%',
+      bottom: '15%',
+      top: '10%',
+      containLabel: true
+    },
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: dates,
+      axisLabel: {
+        rotate: 45,
+        fontSize: 11
+      }
+    },
+    yAxis: {
+      type: 'value',
+      axisLabel: {
+        formatter: '¥{value}'
+      }
+    },
+    series: series
+  }
+
+  chartInstance.setOption(option)
+}
+
+watch(priceData, () => {
+  nextTick(() => {
+    initChart()
+  })
+}, { deep: true })
+
+watch(priceVisible, (val) => {
+  if (val) {
+    nextTick(() => {
+      initChart()
+    })
+  } else {
+    if (chartInstance) {
+      chartInstance.dispose()
+      chartInstance = null
+    }
+  }
+})
+
 const importVisible = ref(false)
 const importFile = ref(null)
 const importing = ref(false)
@@ -110,17 +301,19 @@ async function handleImport() {
   }
 }
 
-// 导出
 async function handleExport() {
   try {
     await exportMaterials({ ...query, pageNum: 1, pageSize: 1000 })
     ElMessage.success('导出成功')
   } catch (e) {
-    // 错误已处理
+    ElMessage.error('导出失败，请重试')
   }
 }
 
-onMounted(() => loadData())
+onMounted(() => {
+  loadData()
+  loadSupplierOptions()
+})
 </script>
 
 <template>
@@ -153,7 +346,7 @@ onMounted(() => loadData())
         <div>
           <el-button v-permission="'base:material:add'" type="primary" @click="openAdd"><el-icon><Plus /></el-icon> 新增</el-button>
           <el-button v-permission="'base:material:add'" @click="importVisible = true"><el-icon><Upload /></el-icon> 导入</el-button>
-          <el-button @click="handleExport"><el-icon><Download /></el-icon> 导出</el-button>
+          <el-button v-permission="'base:material:export'" @click="handleExport"><el-icon><Download /></el-icon> 导出</el-button>
         </div>
       </div>
       <el-table v-loading="loading" :data="tableData" stripe>
@@ -166,16 +359,19 @@ onMounted(() => loadData())
         <el-table-column prop="unit" label="单位" width="70" />
         <el-table-column prop="currentStock" label="当前库存" width="100" align="right" />
         <el-table-column prop="lockedStock" label="锁定库存" width="100" align="right" />
-        <el-table-column prop="safetyStock" label="安全库存" width="100" align="right" />
-        <el-table-column prop="avgCost" label="加权成本" width="110" align="right" />
-        <el-table-column label="状态" width="80">
+        <el-table-column prop="safetyStock" label="安全库存" width="110" align="right" />
+        <el-table-column prop="status" label="状态" width="80">
           <template #default="{ row }"><el-tag :type="row.status === 1 ? 'success' : 'info'">{{ statusLabel(row.status) }}</el-tag></template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" width="320" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openStock(row)">库存</el-button>
-            <el-button v-permission="'base:material:edit'" link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button v-permission="'base:material:remove'" link type="danger" @click="handleDelete(row)">删除</el-button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap">
+              <el-button v-permission="'base:material:detail'" size="small" type="primary" @click="openDetail(row)">详情</el-button>
+              <el-button v-permission="'base:material:stock'" size="small" type="info" @click="openStock(row)">库存</el-button>
+              <el-button v-permission="'base:material:price'" size="small" type="info" @click="openPrice(row)">价格趋势</el-button>
+              <el-button v-permission="'base:material:edit'" size="small" type="success" @click="openEdit(row)">编辑</el-button>
+              <el-button v-permission="'base:material:delete'" size="small" type="danger" @click="handleDelete(row)">删除</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -192,28 +388,69 @@ onMounted(() => loadData())
     </div>
 
     <!-- 新增/编辑 -->
-    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑物料' : '新增物料'" width="560px" destroy-on-close>
+    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑物料' : '新增物料'" width="700px" destroy-on-close>
       <el-form :model="form" label-width="100px">
-        <el-form-item label="物料编码" required><el-input v-model="form.materialCode" /></el-form-item>
-        <el-form-item label="物料名称" required><el-input v-model="form.materialName" /></el-form-item>
-        <el-form-item label="物料类型" required>
-          <el-select v-model="form.materialType" placeholder="请选择" style="width:100%">
-            <el-option v-for="t in materialTypeOptions" :key="t.value" :label="t.label" :value="t.value" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="规格"><el-input v-model="form.spec" /></el-form-item>
-        <el-form-item label="计量单位" required><el-input v-model="form.unit" /></el-form-item>
-        <el-form-item label="最近采购价"><el-input-number v-model="form.lastPurchasePrice" :precision="4" :min="0" controls-position="right" style="width:100%" /></el-form-item>
-        <el-form-item label="安全库存"><el-input-number v-model="form.safetyStock" :precision="4" :min="0" controls-position="right" style="width:100%" /></el-form-item>
-        <el-form-item label="状态">
-          <el-radio-group v-model="form.status">
-            <el-radio v-for="s in statusOptions" :key="s.value" :value="s.value">{{ s.label }}</el-radio>
-          </el-radio-group>
+        <el-row :gutter="16">
+          <el-col :span="12"><el-form-item label="物料编码" required><el-input v-model="form.materialCode" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="物料名称" required><el-input v-model="form.materialName" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="物料类型" required>
+            <el-select v-model="form.materialType" placeholder="请选择" style="width:100%">
+              <el-option v-for="t in materialTypeOptions" :key="t.value" :label="t.label" :value="t.value" />
+            </el-select>
+          </el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="计量单位" required><el-input v-model="form.unit" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="规格"><el-input v-model="form.spec" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="安全库存"><el-input-number v-model="form.safetyStock" :precision="4" :min="0" controls-position="right" style="width:100%" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="状态">
+            <el-radio-group v-model="form.status">
+              <el-radio v-for="s in statusOptions" :key="s.value" :value="s.value">{{ s.label }}</el-radio>
+            </el-radio-group>
+          </el-form-item></el-col>
+        </el-row>
+        <el-form-item label="供货供应商">
+          <el-table :data="form.supplierList" border size="small">
+            <el-table-column label="供应商" min-width="160">
+              <template #default="{ row }">
+                <el-select v-model="row.supplierId" placeholder="选择供应商" filterable style="width:100%" size="small">
+                  <el-option v-for="s in supplierOptions" :key="s.id" :label="s.supplierName" :value="s.id" />
+                </el-select>
+              </template>
+            </el-table-column>
+            <el-table-column label="交期(天)" width="100">
+              <template #default="{ row }">
+                <el-input-number v-model="row.leadDay" :min="0" controls-position="right" size="small" style="width:100%" />
+              </template>
+            </el-table-column>
+            <el-table-column label="最小起订量" width="120">
+              <template #default="{ row }">
+                <el-input-number v-model="row.minOrderQty" :precision="4" :min="0" controls-position="right" size="small" style="width:100%" />
+              </template>
+            </el-table-column>
+            <el-table-column label="主供应商" width="100">
+              <template #default="{ row }">
+                <el-radio-group v-model="row.isMain">
+                  <el-radio :value="1">是</el-radio>
+                  <el-radio :value="0">否</el-radio>
+                </el-radio-group>
+              </template>
+            </el-table-column>
+            <el-table-column label="备注" min-width="120">
+              <template #default="{ row }">
+                <el-input v-model="row.remark" size="small" />
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="80" fixed="right">
+              <template #default="{ $index }">
+                <el-button link type="danger" size="small" @click="removeSupplierRow($index)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-button style="margin-top:8px" size="small" @click="addSupplierRow"><el-icon><Plus /></el-icon> 添加供应商</el-button>
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="handleSubmit">确定</el-button>
+        <el-button type="primary" :loading="submitting" @click="handleSubmit">保存</el-button>
       </template>
     </el-dialog>
 
@@ -225,13 +462,68 @@ onMounted(() => loadData())
           <el-descriptions-item label="物料名称">{{ stockData.materialName }}</el-descriptions-item>
           <el-descriptions-item label="当前库存">{{ stockData.currentStock }}</el-descriptions-item>
           <el-descriptions-item label="锁定库存">{{ stockData.lockedStock }}</el-descriptions-item>
-          <el-descriptions-item label="可用库存"><span style="color:var(--color-success)">{{ stockData.availableStock }}</span></el-descriptions-item>
+          <el-descriptions-item label="可用库存"><span style="color:var(--color-success)">{{ (stockData.currentStock || 0) - (stockData.lockedStock || 0) }}</span></el-descriptions-item>
           <el-descriptions-item label="安全库存">{{ stockData.safetyStock }}</el-descriptions-item>
-          <el-descriptions-item label="加权成本">{{ stockData.avgCost }}</el-descriptions-item>
           <el-descriptions-item label="累计入库">{{ stockData.totalInQty }}</el-descriptions-item>
           <el-descriptions-item label="累计出库">{{ stockData.totalOutQty }}</el-descriptions-item>
         </el-descriptions>
       </div>
+    </el-dialog>
+
+    <!-- 价格趋势 -->
+    <el-dialog v-model="priceVisible" :title="`价格趋势 - ${currentMaterial?.materialName}`" width="900px" destroy-on-close>
+      <div v-loading="priceLoading">
+        <div v-if="priceData.length">
+          <!-- 价格趋势图表 -->
+          <div ref="chartRef" style="height:350px;margin-bottom:16px"></div>
+          <el-table :data="priceData" stripe size="small">
+            <el-table-column prop="date" :label="currentMaterial?.materialType === 3 ? '销售日期' : '采购日期'" min-width="120" />
+            <el-table-column prop="supplierName" :label="currentMaterial?.materialType === 3 ? '客户名称' : '供应商名称'" min-width="160" />
+            <el-table-column prop="supplierAddress" :label="currentMaterial?.materialType === 3 ? '客户地址' : '供应商地址'" min-width="200" show-overflow-tooltip />
+            <el-table-column prop="avgUnitPrice" label="平均单价" width="120" align="right">
+              <template #default="{ row }">¥ {{ row.avgUnitPrice }}</template>
+            </el-table-column>
+            <el-table-column prop="totalQty" :label="currentMaterial?.materialType === 3 ? '销售数量' : '采购数量'" width="120" align="right" />
+          </el-table>
+        </div>
+        <div v-else style="text-align:center;color:var(--text-secondary);padding:40px">
+          {{ currentMaterial?.materialType === 3 ? '暂无销售记录' : '暂无采购记录' }}，价格数据将从{{ currentMaterial?.materialType === 3 ? '销售订单' : '采购订单' }}历史自动计算
+        </div>
+      </div>
+    </el-dialog>
+
+    <!-- 详情 -->
+    <el-dialog v-model="detailDialogVisible" title="物料详情" width="700px" destroy-on-close>
+      <el-form :model="detailForm" label-width="100px" disabled>
+        <el-row :gutter="16">
+          <el-col :span="12"><el-form-item label="物料编码"><el-input v-model="detailForm.materialCode" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="物料名称"><el-input v-model="detailForm.materialName" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="物料类型">
+            <el-tag :type="materialTypeOptions.find(i=>i.value===detailForm.materialType)?.type" size="small">{{ materialTypeLabel(detailForm.materialType) }}</el-tag>
+          </el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="计量单位"><el-input v-model="detailForm.unit" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="规格"><el-input v-model="detailForm.spec" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="安全库存"><el-input-number v-model="detailForm.safetyStock" :precision="4" :min="0" controls-position="right" style="width:100%" /></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="状态">
+            <el-tag :type="detailForm.status === 1 ? 'success' : 'info'">{{ statusLabel(detailForm.status) }}</el-tag>
+          </el-form-item></el-col>
+        </el-row>
+        <el-form-item label="供货供应商">
+          <el-table :data="detailForm.supplierList" border size="small">
+            <el-table-column label="供应商编码" width="120"><template #default="{ row }">{{ row.supplierCode || '-' }}</template></el-table-column>
+            <el-table-column label="供应商名称" min-width="160"><template #default="{ row }">{{ row.supplierName || '-' }}</template></el-table-column>
+            <el-table-column label="交期(天)" width="100" align="center"><template #default="{ row }">{{ row.leadDay || '-' }}</template></el-table-column>
+            <el-table-column label="最小起订量" width="120" align="right"><template #default="{ row }">{{ row.minOrderQty || '-' }}</template></el-table-column>
+            <el-table-column label="主供应商" width="100" align="center">
+              <template #default="{ row }"><el-tag :type="row.isMain === 1 ? 'success' : 'info'" size="small">{{ row.isMain === 1 ? '是' : '否' }}</el-tag></template>
+            </el-table-column>
+            <el-table-column label="备注" min-width="120"><template #default="{ row }">{{ row.remark || '-' }}</template></el-table-column>
+          </el-table>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="detailDialogVisible = false">关闭</el-button>
+      </template>
     </el-dialog>
 
     <!-- 导入 -->

@@ -27,6 +27,9 @@ public class PurchaseOrderVO {
     /** 单据总金额 */
     private BigDecimal totalAmount;
 
+    /** 整单物流费用 */
+    private BigDecimal freightAmount;
+
     /** 预估到货时间 */
     private LocalDateTime estimatedArrivalTime;
     /** 超时截止时间 */

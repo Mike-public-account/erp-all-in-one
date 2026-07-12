@@ -7,6 +7,11 @@ export function stockList(params) {
   return request.get(`${BASE}/list`, { params })
 }
 
+// 库存流水分页查询（GET /inventory/record/page）
+export function stockRecordPage(params) {
+  return request.get(`${BASE}/record/page`, { params })
+}
+
 // 库存流水（GET /inventory/record/{materialId}）
 export function stockRecord(materialId) {
   return request.get(`${BASE}/record/${materialId}`)

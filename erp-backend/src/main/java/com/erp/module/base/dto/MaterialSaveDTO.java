@@ -3,7 +3,9 @@ package com.erp.module.base.dto;
 import lombok.Data;
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.NotNull;
+import javax.validation.Valid;
 import java.math.BigDecimal;
+import java.util.List;
 
 @Data
 public class MaterialSaveDTO {
@@ -23,10 +25,11 @@ public class MaterialSaveDTO {
 
     private String spec;
 
-    private BigDecimal lastPurchasePrice;
-
     private BigDecimal safetyStock;
 
     private Integer status = 1;
+
+    @Valid
+    private List<BasMaterialSupplierDTO> supplierList;
 
 }

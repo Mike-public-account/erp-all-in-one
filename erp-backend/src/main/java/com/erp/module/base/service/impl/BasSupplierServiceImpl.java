@@ -9,18 +9,24 @@ import com.erp.module.base.dto.SupplierPageDTO;
 import com.erp.module.base.dto.SupplierSaveDTO;
 import com.erp.module.base.entity.BasSupplier;
 import com.erp.module.base.mapper.BasSupplierMapper;
+import com.erp.module.base.service.BasMaterialSupplierService;
 import com.erp.module.base.service.BasSupplierService;
+import com.erp.module.base.vo.BasMaterialSupplierVO;
 import com.erp.module.base.vo.BasSupplierVO;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import javax.annotation.Resource;
 import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
 public class BasSupplierServiceImpl extends ServiceImpl<BasSupplierMapper, BasSupplier> implements BasSupplierService {
+
+    @Resource
+    private BasMaterialSupplierService materialSupplierService;
 
     @Override
     public Page<BasSupplierVO> pageList(SupplierPageDTO dto) {
@@ -43,6 +49,10 @@ public class BasSupplierServiceImpl extends ServiceImpl<BasSupplierMapper, BasSu
         }
         BasSupplierVO vo = new BasSupplierVO();
         BeanUtils.copyProperties(supplier, vo);
+
+        List<BasMaterialSupplierVO> materialList = materialSupplierService.listMaterialBySupplierId(id);
+        vo.setMaterialList(materialList);
+
         return vo;
     }
 
@@ -54,7 +64,6 @@ public class BasSupplierServiceImpl extends ServiceImpl<BasSupplierMapper, BasSu
         if (count > 0) throw new BusinessException("供应商编码已存在");
         BasSupplier supplier = new BasSupplier();
         BeanUtils.copyProperties(dto, supplier);
-        // supplier.setCreatorId(loginUserId);
         save(supplier);
         return supplier.getId();
     }
@@ -72,13 +81,13 @@ public class BasSupplierServiceImpl extends ServiceImpl<BasSupplierMapper, BasSu
             if (count > 0) throw new BusinessException("供应商编码已存在");
         }
         BeanUtils.copyProperties(dto, supplier);
-        // supplier.setUpdaterId(loginUserId);
         updateById(supplier);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteSupplier(Long id) {
+        materialSupplierService.deleteBySupplierId(id);
         removeById(id);
     }
 }

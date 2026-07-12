@@ -40,10 +40,19 @@ public class JwtUtil {
      * 解析token获取userId
      */
     public static Long getUserId(String token) {
+        // 过滤所有非法字符（保留JWT必需的字符：A-Z, a-z, 0-9, -, _, =, .）
+        // JWT格式为 header.payload.signature，必须保留点号（.）
+        String cleanToken = token.replaceAll("[^A-Za-z0-9\\-_.=]", "");
+        
+        // 验证token格式是否正确（JWT必须包含两个点分隔符）
+        if (!cleanToken.contains(".")) {
+            throw new IllegalArgumentException("无效的JWT格式，缺少分隔符");
+        }
+        
         Claims claims = Jwts.parserBuilder()
                 .setSigningKey(getSecretKey())
                 .build()
-                .parseClaimsJws(token)
+                .parseClaimsJws(cleanToken)
                 .getBody();
         return Long.parseLong(claims.getSubject());
     }

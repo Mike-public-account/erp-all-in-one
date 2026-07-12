@@ -140,7 +140,7 @@ onMounted(() => {
       <div class="toolbar">
         <span class="title">库存列表</span>
         <div>
-          <el-button v-permission="'inventory:stock:adjust'" type="primary" @click="openBatch"><el-icon><Plus /></el-icon> 批量盘点</el-button>
+          <el-button v-permission="'inventory:stock:detail'" type="primary" @click="openBatch"><el-icon><Plus /></el-icon> 批量盘点</el-button>
         </div>
       </div>
       <el-table v-loading="loading" :data="tableData" stripe>
@@ -162,10 +162,12 @@ onMounted(() => {
           </template>
         </el-table-column>
         <el-table-column prop="lockedStock" label="锁定库存" width="100" align="right" />
-        <el-table-column prop="avgCost" label="加权成本" width="110" align="right" />
-        <el-table-column label="操作" width="110" fixed="right">
+
+        <el-table-column label="操作" width="100" fixed="right">
           <template #default="{ row }">
-            <el-button v-permission="'inventory:stock:adjust'" link type="primary" @click="openAdjust(row)">调整</el-button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap">
+              <el-button v-permission="'inventory:stock:detail'" size="small" type="primary" @click="openAdjust(row)">调整</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>

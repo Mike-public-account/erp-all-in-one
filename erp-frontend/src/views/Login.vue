@@ -37,8 +37,16 @@ async function handleLogin() {
       await initPermission()
       userStore.setUserInfo({ username: loginForm.username })
       ElMessage.success('登录成功')
-      const redirect = route.query.redirect || '/dashboard'
-      router.push(redirect)
+      
+      // 跳转到用户有权限的第一个页面（忽略redirect，确保跳转有效页面）
+      const accessibleRoutes = permissionStore.accessibleRoutes
+      if (accessibleRoutes.length > 0) {
+        const firstRoutePath = accessibleRoutes[0].path
+        router.push(firstRoutePath)
+      } else {
+        ElMessage.warning('当前用户暂无可用菜单权限，请联系管理员')
+        router.push('/dashboard')
+      }
     } catch (e) {
       // 错误信息已由 request 拦截器弹窗
     } finally {

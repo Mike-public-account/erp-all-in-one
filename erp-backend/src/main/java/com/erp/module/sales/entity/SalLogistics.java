@@ -1,14 +1,13 @@
 package com.erp.module.sales.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
-import com.erp.common.entity.BaseEntity;
 import lombok.Data;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Data
 @TableName("sal_logistics")
-public class SalLogistics extends BaseEntity {
+public class SalLogistics {
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -21,6 +20,8 @@ public class SalLogistics extends BaseEntity {
     private BigDecimal freightAmount;
 
     private BigDecimal estimatedFreight;
+
+    private BigDecimal freightDifference;
 
     private Integer freightStatus;
 
@@ -35,4 +36,7 @@ public class SalLogistics extends BaseEntity {
     private String reconcileRemark;
 
     private Long operatorId;
+
+    @TableField(fill = FieldFill.INSERT)
+    private LocalDateTime createTime;
 }

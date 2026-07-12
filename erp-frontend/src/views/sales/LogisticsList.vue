@@ -100,6 +100,13 @@ onMounted(async () => {
         <el-table-column prop="trackingNo" label="运单号" min-width="160" />
         <el-table-column prop="estimatedFreight" label="预估运费" width="110" align="right" />
         <el-table-column prop="freightAmount" label="实际运费" width="110" align="right" />
+        <el-table-column label="运费差异" width="120" align="right">
+          <template #default="{ row }">
+            <span :style="{ color: Number(row.freightDifference) > 0 ? '#f85149' : (Number(row.freightDifference) < 0 ? '#3fb950' : '#8b949e') }">
+              {{ Number(row.freightDifference) > 0 ? '+' : '' }}{{ row.freightDifference }}
+            </span>
+          </template>
+        </el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="freightStatusOptions.find(i=>i.value===row.freightStatus)?.type" size="small">
@@ -112,13 +119,15 @@ onMounted(async () => {
         <el-table-column prop="actualArriveTime" label="实际到达" min-width="160" />
         <el-table-column prop="distanceKm" label="距离(km)" width="100" align="right" />
         <el-table-column prop="reconcileRemark" label="对账备注" min-width="140" show-overflow-tooltip />
-        <el-table-column label="操作" width="100" fixed="right">
+        <el-table-column label="操作" width="90" fixed="right">
           <template #default="{ row }">
-            <el-button
-              v-if="row.freightStatus !== 2"
-              link type="primary"
-              @click="openReconcile(row)"
-            >对账</el-button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap">
+              <el-button
+                v-if="row.freightStatus !== 2"
+                v-permission="'sales:logistics:edit'" size="small" type="primary"
+                @click="openReconcile(row)"
+              >对账</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>

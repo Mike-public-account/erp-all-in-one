@@ -45,17 +45,31 @@ public class ReportServiceImpl implements ReportService {
         vo.setTransitPurchase(purOrderMapper.countTransitOrder());
         // 库存预警物料数量
         vo.setWarningMaterialCount(materialMapper.countSafetyWarning());
+
+        // 今日采购总金额
+        vo.setTodayPurchaseAmount(purOrderMapper.sumTodayPurchaseAmount(today));
+        // 今日销售总金额
+        vo.setTodaySalesAmount(salOrderMapper.sumTodaySalesAmount(today));
+        // 库存总价值
+        vo.setTotalInventoryValue(materialMapper.sumInventoryValue());
+        // 本月销售毛利
+        vo.setMonthGrossProfit(salOrderMapper.sumMonthGrossProfit());
+
         return vo;
     }
 
     @Override
     public PurchaseSummaryVO getPurchaseSummary(ReportQueryDTO dto) {
         PurchaseSummaryVO vo = new PurchaseSummaryVO();
-        // 按时间/供应商/物料分组统计采购金额、数量
-        List<PurchaseSummaryVO.Item> itemList = purOrderMapper.sumPurchase(dto.getStartDate(), dto.getEndDate());
+        // 按时间/供应商/物料分组统计采购金额、数量、运费
+        List<PurchaseSummaryVO.Item> itemList = purOrderMapper.sumPurchase(
+                dto.getStartDate(), dto.getEndDate(), dto.getSupplierId(), dto.getMaterialId());
         vo.setList(itemList);
         vo.setTotalAmount(itemList.stream()
                 .map(PurchaseSummaryVO.Item::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        vo.setTotalFreightAmount(itemList.stream()
+                .map(i -> i.getFreightAmount() != null ? i.getFreightAmount() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add));
         return vo;
     }
@@ -63,7 +77,8 @@ public class ReportServiceImpl implements ReportService {
     @Override
     public SalesSummaryVO getSalesSummary(ReportQueryDTO dto) {
         SalesSummaryVO vo = new SalesSummaryVO();
-        List<SalesSummaryVO.Item> itemList = salOrderMapper.sumSalesWithProfit(dto.getStartDate(), dto.getEndDate());
+        List<SalesSummaryVO.Item> itemList = salOrderMapper.sumSalesWithProfit(
+                dto.getStartDate(), dto.getEndDate(), dto.getCustomerId(), dto.getMaterialId());
         vo.setList(itemList);
         BigDecimal totalSale = itemList.stream().map(SalesSummaryVO.Item::getSaleAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalProfit = itemList.stream().map(SalesSummaryVO.Item::getGrossProfit).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -78,7 +93,7 @@ public class ReportServiceImpl implements ReportService {
     @Override
     public InventoryTurnoverVO getInventoryTurnover(ReportQueryDTO dto) {
         InventoryTurnoverVO vo = new InventoryTurnoverVO();
-        List<InventoryTurnoverVO.Item> data = materialMapper.calcTurnoverRate(dto.getStartDate(), dto.getEndDate());
+        List<InventoryTurnoverVO.Item> data = materialMapper.calcTurnoverRate(dto.getStartDate(), dto.getEndDate(), dto.getMaterialId());
         vo.setItemList(data);
         return vo;
     }
@@ -86,7 +101,7 @@ public class ReportServiceImpl implements ReportService {
     @Override
     public CostTrendVO getCostTrend(ReportQueryDTO dto) {
         CostTrendVO vo = new CostTrendVO();
-        List<CostTrendVO.Item> trendList = costRecordMapper.selectCostTrend(dto.getStartDate(), dto.getEndDate());
+        List<CostTrendVO.Item> trendList = costRecordMapper.selectCostTrend(dto.getStartDate(), dto.getEndDate(), dto.getMaterialId());
         vo.setTrendList(trendList);
         return vo;
     }

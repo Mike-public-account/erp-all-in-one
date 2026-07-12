@@ -19,22 +19,42 @@ public class AuthInterceptor implements HandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         String authHeader = request.getHeader("Authorization");
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+        System.out.println("[AuthInterceptor] Authorization header: " + (authHeader != null ? authHeader.length() + " chars" : "null"));
+        
+        if (authHeader == null || !authHeader.trim().startsWith("Bearer ")) {
             throw new BusinessException(GlobalConstant.UNAUTHORIZED, "未登录，请先登录");
         }
-        String token = authHeader.replace("Bearer ", "");
+        
+        // 提取token并清洗所有脏字符
+        String rawToken = authHeader.trim().replace("Bearer ", "").trim();
+        // 清除所有不可见字符（控制字符）和空格
+        String cleanToken = rawToken.replaceAll("[\\p{C}\\s]", "");
+        System.out.println("[AuthInterceptor] rawToken: " + rawToken + " (length: " + rawToken.length() + ")");
+        System.out.println("[AuthInterceptor] cleanToken: " + cleanToken + " (length: " + cleanToken.length() + ")");
+        
+        if (cleanToken.isBlank()) {
+            throw new BusinessException(GlobalConstant.UNAUTHORIZED, "登录凭证为空");
+        }
+        
         Long userId;
         try {
-            userId = JwtUtil.getUserId(token);
+            userId = JwtUtil.getUserId(cleanToken);
+            System.out.println("[AuthInterceptor] JWT解析成功, userId: " + userId);
         } catch (Exception e) {
+            System.out.println("[AuthInterceptor] JWT解析失败: " + e.getMessage());
             throw new BusinessException(GlobalConstant.UNAUTHORIZED, "Token无效");
         }
+        
         String redisKey = CacheKey.USER_TOKEN + userId;
-        if (!redisTemplate.hasKey(redisKey)) {
+        System.out.println("[AuthInterceptor] Redis key: " + redisKey);
+        boolean hasKey = redisTemplate.hasKey(redisKey);
+        System.out.println("[AuthInterceptor] Redis hasKey: " + hasKey);
+        
+        if (!hasKey) {
             throw new BusinessException(GlobalConstant.UNAUTHORIZED, "Token已过期，请重新登录");
         }
+        
         request.setAttribute("loginUserId", userId);
-
         return true;
     }
 }

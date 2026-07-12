@@ -98,10 +98,12 @@ onMounted(() => loadData())
           <template #default="{ row }"><el-tag :type="row.status === 1 ? 'success' : 'info'">{{ statusLabel(row.status) }}</el-tag></template>
         </el-table-column>
         <el-table-column prop="createTime" label="创建时间" min-width="160" />
-        <el-table-column label="操作" width="160" fixed="right">
+        <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
-            <el-button v-permission="'base:warehouse:edit'" link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button v-permission="'base:warehouse:delete'" link type="danger" @click="handleDelete(row)">删除</el-button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap">
+              <el-button v-permission="'base:warehouse:edit'" size="small" type="success" @click="openEdit(row)">编辑</el-button>
+              <el-button v-permission="'base:warehouse:delete'" size="small" type="danger" @click="handleDelete(row)">删除</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>

@@ -42,3 +42,18 @@ export function importMaterials(file) {
 export function exportMaterials(params) {
   return downloadFile(`${BASE}/export`, params, '物料档案.xlsx')
 }
+
+export function getMaterialSuppliers(materialId) {
+  return request.get(`${BASE}/${materialId}/suppliers`)
+}
+
+export function bindMaterialSuppliers(materialId, data) {
+  return request.put(`${BASE}/${materialId}/suppliers`, data)
+}
+
+/**
+ * 获取物料价格趋势（从采购订单历史计算）
+ */
+export function getMaterialPriceTrend(materialId) {
+  return request.get(`${BASE}/${materialId}/price-trend`)
+}

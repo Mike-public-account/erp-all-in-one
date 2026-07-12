@@ -8,6 +8,7 @@ import com.erp.module.production.dto.BomPageDTO;
 import com.erp.module.production.dto.BomSaveDTO;
 import com.erp.module.production.service.ProBomService;
 import com.erp.module.production.vo.BomVO;
+import com.erp.module.production.vo.ProductBomVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -66,5 +67,14 @@ public class ProBomController {
     @GetMapping("/{productId}/calc-cost")
     public R<BigDecimal> calcBomCost(@PathVariable Long productId) {
         return R.ok(proBomService.calcProductBomCost(productId));
+    }
+
+    /**
+     * 获取成品物料列表及BOM配置状态（供BOM管理主页面使用）
+     */
+    @GetMapping("/products")
+    @RequirePermission("production:bom:list")
+    public R<List<ProductBomVO>> listProductsWithBomStatus() {
+        return R.ok(proBomService.listProductsWithBomStatus());
     }
 }

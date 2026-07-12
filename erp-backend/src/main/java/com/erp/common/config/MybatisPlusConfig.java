@@ -11,7 +11,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-@MapperScan("com.erp.module.**.mapper")
 public class MybatisPlusConfig {
 
     @Bean

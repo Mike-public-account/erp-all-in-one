@@ -7,6 +7,7 @@ import java.util.List;
 @Data
 public class PurchaseSummaryVO {
     private BigDecimal totalAmount;
+    private BigDecimal totalFreightAmount;
     private List<Item> list;
 
     @Data
@@ -15,7 +16,9 @@ public class PurchaseSummaryVO {
         private String groupName;
         // 采购总数量
         private BigDecimal qty;
-        // 采购总金额
+        // 采购总金额（不含运费）
         private BigDecimal amount;
+        // 分摊运费金额
+        private BigDecimal freightAmount;
     }
 }

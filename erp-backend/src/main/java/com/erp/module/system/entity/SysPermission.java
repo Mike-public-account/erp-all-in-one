@@ -4,9 +4,11 @@ import com.baomidou.mybatisplus.annotation.*;
 import com.erp.common.entity.BaseEntity;
 import lombok.Data;
 
+import java.time.LocalDateTime;
+
 @Data
 @TableName("sys_permission")
-public class SysPermission extends BaseEntity {
+public class SysPermission {
     @TableId(type = IdType.AUTO)
     private Long id;
 

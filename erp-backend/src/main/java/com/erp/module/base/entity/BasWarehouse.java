@@ -1,13 +1,13 @@
 package com.erp.module.base.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
-import com.erp.common.entity.BaseEntity;
 import lombok.Data;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Data
 @TableName("bas_warehouse")
-public class BasWarehouse extends BaseEntity {
+public class BasWarehouse {
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -24,4 +24,7 @@ public class BasWarehouse extends BaseEntity {
     private Long managerId;
 
     private Integer status;
+
+    @TableField(fill = FieldFill.INSERT)
+    private LocalDateTime createTime;
 }

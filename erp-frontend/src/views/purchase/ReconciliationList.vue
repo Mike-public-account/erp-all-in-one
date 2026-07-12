@@ -71,16 +71,22 @@ async function handleSubmit() {
     ElMessage.success('创建成功')
     dialogVisible.value = false
     await loadData()
+  } catch (error) {
+    // 错误已在响应拦截器中弹出
   } finally {
     submitting.value = false
   }
 }
 
 async function handleConfirm(row) {
-  await ElMessageBox.confirm(`确定确认该对账单吗？`, '提示', { type: 'warning' })
-  await confirmReconciliation(row.id)
-  ElMessage.success('确认成功')
-  await loadData()
+  try {
+    await ElMessageBox.confirm(`确定确认该对账单吗？`, '提示', { type: 'warning' })
+    await confirmReconciliation(row.id)
+    ElMessage.success('确认成功')
+    await loadData()
+  } catch (error) {
+    // 错误已在响应拦截器中弹出
+  }
 }
 
 // 详情
@@ -155,8 +161,10 @@ onMounted(() => {
         </el-table-column>
         <el-table-column label="操作" width="160" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
-            <el-button v-if="row.reconcileStatus === 1" v-permission="'purchase:reconciliation:confirm'" link type="warning" @click="handleConfirm(row)">确认</el-button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap">
+              <el-button v-permission="'purchase:reconciliation:detail'" size="small" type="primary" @click="openDetail(row)">详情</el-button>
+              <el-button v-if="row.reconcileStatus === 1" v-permission="'purchase:reconciliation:confirm'" size="small" type="warning" @click="handleConfirm(row)">确认</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>

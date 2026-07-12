@@ -9,10 +9,12 @@ import com.erp.common.constant.GlobalConstant;
 import com.erp.common.exception.BusinessException;
 import com.erp.common.utils.OrderNoUtil;
 import com.erp.common.utils.PageConvertUtil;
+import com.erp.common.utils.SecurityUtil;
 import com.erp.module.base.entity.BasMaterial;
 import com.erp.module.base.entity.BasWarehouse;
 import com.erp.module.base.mapper.BasMaterialMapper;
 import com.erp.module.base.mapper.BasWarehouseMapper;
+import com.erp.module.finance.service.CostCalcService;
 import com.erp.module.inventory.dto.StockOccupyDTO;
 import com.erp.module.inventory.entity.InvPreoccupy;
 import com.erp.module.inventory.mapper.InvPreoccupyMapper;
@@ -27,6 +29,8 @@ import com.erp.module.production.entity.ProWorkOrderMaterial;
 import com.erp.module.production.mapper.ProWorkOrderMapper;
 import com.erp.module.production.mapper.ProWorkOrderMaterialMapper;
 import com.erp.module.production.service.ProBomService;
+import com.erp.module.sales.entity.SalOrder;
+import com.erp.module.sales.mapper.SalOrderMapper;
 import com.erp.module.production.service.ProWorkOrderService;
 import com.erp.module.production.vo.BomVO;
 import com.erp.module.production.vo.WorkOrderExportVO;
@@ -51,15 +55,16 @@ public class ProWorkOrderServiceImpl extends ServiceImpl<ProWorkOrderMapper, Pro
     private final ProWorkOrderMaterialMapper orderMaterialMapper;
     private final ProBomService bomService;
     private final BasMaterialMapper basMaterialMapper;
+    private final SalOrderMapper salOrderMapper;
     private final BasWarehouseMapper warehouseMapper;
     private final StockService stockService;
     private final InvPreoccupyMapper preoccupyMapper;
+    private  final CostCalcService costCalcService;
 
     @Override
     public Page<WorkOrderVO> workOrderPage(WorkOrderPageDTO dto) {
         Page<ProWorkOrder> page = new Page<>(dto.getPageNum(), dto.getPageSize());
         LambdaQueryWrapper<ProWorkOrder> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(ProWorkOrder::getIsDeleted, GlobalConstant.NOT_DELETE);
         if (StringUtils.hasText(dto.getWorkOrderNo())) {
             wrapper.like(ProWorkOrder::getWorkOrderNo, dto.getWorkOrderNo());
         }
@@ -77,71 +82,102 @@ public class ProWorkOrderServiceImpl extends ServiceImpl<ProWorkOrderMapper, Pro
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createWorkOrder(WorkOrderSaveDTO dto) {
-        // 校验成品、仓库
+        // ====================== 1. 入参基础非空校验 ======================
+        if (dto == null || dto.getProductId() == null || dto.getWarehouseId() == null || dto.getPlanQty() == null) {
+            throw new BusinessException("成品、入库仓库、计划产量不能为空");
+        }
+        if (dto.getPlanQty().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("计划产量必须大于0");
+        }
+
+        // ====================== 2. 校验成品物料 ======================
         BasMaterial product = basMaterialMapper.selectById(dto.getProductId());
-        if (product == null || product.getIsDeleted().equals(GlobalConstant.DELETED)) {
-            throw new BusinessException("成品物料不存在");
+        if (product == null || GlobalConstant.DELETED.equals(product.getIsDeleted())) {
+            throw new BusinessException("成品物料不存在或已删除");
         }
+        final Integer MATERIAL_TYPE_FINISH = 3;
+        if (!MATERIAL_TYPE_FINISH.equals(product.getMaterialType())) {
+            throw new BusinessException("仅成品物料可创建生产工单");
+        }
+
+        // ====================== 3. 校验仓库 ======================
         BasWarehouse warehouse = warehouseMapper.selectById(dto.getWarehouseId());
-        if (warehouse == null || warehouse.getIsDeleted().equals(GlobalConstant.DELETED)) {
-            throw new BusinessException("仓库不存在");
+        if (warehouse == null) {
+            throw new BusinessException("入库仓库不存在");
         }
-        // 查询BOM配方（参数修正为productId）
+
+        // ====================== 4. 校验BOM配方 ======================
         List<BomVO> bomList = bomService.getBomByProductId(dto.getProductId());
         if (bomList.isEmpty()) {
             throw new BusinessException("该成品未配置BOM配方，无法创建工单");
         }
-        // 生成工单号
+
+        // ====================== 5. 组装工单主表 ======================
         String orderNo = OrderNoUtil.generate("WO");
         ProWorkOrder order = BeanUtil.copyProperties(dto, ProWorkOrder.class);
         order.setWorkOrderNo(orderNo);
-        order.setProductId(dto.getProductId());
         order.setOrderStatus(ProductionOrderStatusEnum.PENDING_PRODUCE.getCode());
+        // 补全创建人，解决creator_id无默认值报错
+        Long loginUserId = SecurityUtil.getUserId();
+        order.setCreatorId(loginUserId);
         save(order);
         Long orderId = order.getId();
-        BigDecimal totalCost = BigDecimal.ZERO;
-        // 循环生成原料明细、预锁定库存
-        for (BomVO bom : bomList) {
-            // 应领数量 = 计划产量 * 单件用料 * (1+损耗率)
-            BigDecimal baseQty = dto.getPlanQty().multiply(bom.getPerUnitQty());
-            BigDecimal lossScale = BigDecimal.ONE.add(bom.getLossRate().divide(new BigDecimal(100), 4, RoundingMode.HALF_UP));
-            BigDecimal requireQty = baseQty.multiply(lossScale).setScale(4, RoundingMode.HALF_UP);
-            BasMaterial rawMaterial = basMaterialMapper.selectById(bom.getRawMaterialId());
-            BigDecimal unitCost = rawMaterial.getAvgCost();
-            BigDecimal itemTotal = requireQty.multiply(unitCost);
+        BigDecimal totalMaterialCost = BigDecimal.ZERO;
 
-            // 插入工单原料明细
+        // ====================== 6. 循环生成工单原料明细（核心修改：替换成本获取逻辑） ======================
+        final int SCALE_NUM = 4;
+        for (BomVO bom : bomList) {
+            BigDecimal lossRate = bom.getLossRate() == null ? BigDecimal.ZERO : bom.getLossRate();
+            BigDecimal baseUseQty = dto.getPlanQty().multiply(bom.getPerUnitQty());
+            BigDecimal lossFactor = BigDecimal.ONE.add(lossRate.divide(new BigDecimal("100"), SCALE_NUM, RoundingMode.HALF_UP));
+            BigDecimal requireQty = baseUseQty.multiply(lossFactor).setScale(SCALE_NUM, RoundingMode.HALF_UP);
+
+            // 校验原料是否存在
+            BasMaterial rawMaterial = basMaterialMapper.selectById(bom.getRawMaterialId());
+            if (rawMaterial == null || GlobalConstant.DELETED.equals(rawMaterial.getIsDeleted())) {
+                throw new BusinessException("BOM中原料ID:" + bom.getRawMaterialId() + " 不存在或已删除，请BOM维护人员新增物料档案后再配置BOM");
+            }
+
+            // ========== 关键修改：删除 rawMaterial.getAvgCost()，调用实时加权成本方法 ==========
+            BigDecimal unitCost = costCalcService.getRealtimeCost(bom.getRawMaterialId());
+            BigDecimal itemTotalCost = requireQty.multiply(unitCost).setScale(2, RoundingMode.HALF_UP);
+
+            // 插入工单原料明细（unit_cost、total_cost固化存入pro_work_order_material）
             ProWorkOrderMaterial item = new ProWorkOrderMaterial();
             item.setWorkOrderId(orderId);
             item.setMaterialId(bom.getRawMaterialId());
             item.setPlanQty(requireQty);
             item.setActualQty(BigDecimal.ZERO);
             item.setUnitCost(unitCost);
-            item.setTotalCost(itemTotal);
-            item.setStatus(0);
+            item.setTotalCost(itemTotalCost);
+            item.setStatus(0); // 0待领料
             orderMaterialMapper.insert(item);
 
-            // 预锁定原料库存：构造DTO调用标准preOccupy方法
-            StockOccupyDTO occupyDTO = new StockOccupyDTO();
-            occupyDTO.setMaterialId(bom.getRawMaterialId());
-            occupyDTO.setWarehouseId(dto.getWarehouseId());
-            occupyDTO.setQty(requireQty);
-            occupyDTO.setRefId(orderId);
-            occupyDTO.setRefType("PRO_WORK_ORDER"); // 单据类型标记生产工单
-            stockService.preOccupy(occupyDTO);
+            // 预占原料库存（原料和半成品需要预占）
+            if (rawMaterial.getMaterialType() == 1 || rawMaterial.getMaterialType() == 2) {
+                StockOccupyDTO occupyDTO = new StockOccupyDTO();
+                occupyDTO.setMaterialId(bom.getRawMaterialId());
+                occupyDTO.setWarehouseId(order.getWarehouseId());
+                occupyDTO.setQty(requireQty);
+                occupyDTO.setRefType("PRO_WORK_ORDER");
+                occupyDTO.setRefId(orderId);
+                stockService.preOccupy(occupyDTO);
+            }
 
-            totalCost = totalCost.add(itemTotal);
+            totalMaterialCost = totalMaterialCost.add(itemTotalCost);
         }
-        // 更新工单总原料成本
-        order.setTotalMaterialCost(totalCost);
+
+        // ====================== 7. 更新工单总成本 ======================
+        order.setTotalMaterialCost(totalMaterialCost);
         updateById(order);
+
         return orderId;
     }
 
     @Override
     public WorkOrderVO getOrderDetail(Long id) {
         ProWorkOrder order = getById(id);
-        if (order == null || order.getIsDeleted().equals(GlobalConstant.DELETED)) {
+        if (order == null) {
             throw new BusinessException("工单不存在");
         }
         return convertToVO(order);
@@ -160,7 +196,7 @@ public class ProWorkOrderServiceImpl extends ServiceImpl<ProWorkOrderMapper, Pro
         wrapper.eq(ProWorkOrderMaterial::getWorkOrderId, dto.getWorkOrderId());
         List<ProWorkOrderMaterial> materialList = orderMaterialMapper.selectList(wrapper);
 
-        // 循环更新实际领料
+        // 循环更新实际领料并扣减库存
         for (WorkOrderPickDTO.PickItem pickItem : dto.getItemList()) {
             ProWorkOrderMaterial item = materialList.stream()
                     .filter(m -> m.getMaterialId().equals(pickItem.getRawMaterialId()))
@@ -169,6 +205,17 @@ public class ProWorkOrderServiceImpl extends ServiceImpl<ProWorkOrderMapper, Pro
             if (pickItem.getPickQty().compareTo(item.getPlanQty()) > 0) {
                 throw new BusinessException("领料数量不可超过应领数量");
             }
+
+            // 调用库存出库（stockOut传入正数，内部转为负数调用updateStock）
+            stockService.stockOut(
+                    pickItem.getRawMaterialId(),
+                    order.getWarehouseId(),
+                    pickItem.getPickQty(),
+                    "PRO_WORK_ORDER",
+                    order.getId(),
+                    SecurityUtil.getUserId()
+            );
+
             item.setActualQty(pickItem.getPickQty());
             item.setStatus(1);
             // 替换为Mapper更新明细记录
@@ -212,6 +259,9 @@ public class ProWorkOrderServiceImpl extends ServiceImpl<ProWorkOrderMapper, Pro
                 order.getCreatorId()
         );
 
+        // 释放生产工单的预占库存（如果有剩余未领料的部分）
+        stockService.releasePreoccupyByRef(order.getId(), "PRO_WORK_ORDER");
+
         // 更新工单
         order.setActualQty(dto.getActualQty());
         order.setOrderStatus(ProductionOrderStatusEnum.ALL_FINISH.getCode());
@@ -226,17 +276,8 @@ public class ProWorkOrderServiceImpl extends ServiceImpl<ProWorkOrderMapper, Pro
         if (!order.getOrderStatus().equals(ProductionOrderStatusEnum.PENDING_PRODUCE.getCode())) {
             throw new BusinessException("仅待生产工单可取消");
         }
-        // 批量释放工单预占库存（二选一，推荐方案A）
-        // 方案A：StockService 新增 default void releasePreoccupyByRef(Long refId)
-        // stockService.releasePreoccupyByRef(orderId);
-
-        // 方案B：不改动库存接口，本地查询释放
-    /*
-    List<InvPreoccupy> preoccupyList = invPreoccupyMapper.selectByRefId(orderId);
-    for (InvPreoccupy preoccupy : preoccupyList) {
-        stockService.releaseOccupy(preoccupy);
-    }
-    */
+        // 释放工单预占库存
+        stockService.releasePreoccupyByRef(orderId, "PRO_WORK_ORDER");
 
         order.setOrderStatus(ProductionOrderStatusEnum.CANCEL.getCode());
         updateById(order);
@@ -248,12 +289,17 @@ public class ProWorkOrderServiceImpl extends ServiceImpl<ProWorkOrderMapper, Pro
         // 成品物料信息
         BasMaterial product = basMaterialMapper.selectById(order.getProductId());
         if (product != null) {
-            vo.setProductMaterialName(product.getMaterialName());
-            vo.setProductMaterialCode(product.getMaterialCode());
+            vo.setProductName(product.getMaterialName());
+            vo.setProductCode(product.getMaterialCode());
         }
         // 仓库名称
         BasWarehouse warehouse = warehouseMapper.selectById(order.getWarehouseId());
         if (warehouse != null) vo.setWarehouseName(warehouse.getWarehouseName());
+        // 来源销售单号（数据库不存在该字段，需关联查询）
+        if (order.getSaleOrderId() != null) {
+            SalOrder saleOrder = salOrderMapper.selectById(order.getSaleOrderId());
+            if (saleOrder != null) vo.setSaleOrderNo(saleOrder.getOrderNo());
+        }
         // 状态文本匹配枚举
         for (ProductionOrderStatusEnum status : ProductionOrderStatusEnum.values()) {
             if (status.getCode().equals(order.getOrderStatus())) {
@@ -268,14 +314,24 @@ public class ProWorkOrderServiceImpl extends ServiceImpl<ProWorkOrderMapper, Pro
         List<ProWorkOrderMaterial> rawList = orderMaterialMapper.selectList(wrapper);
 
         List<WorkOrderMaterialVO> materialVOList = rawList.stream().map(raw -> {
-            WorkOrderMaterialVO mVo = BeanUtil.copyProperties(raw, WorkOrderMaterialVO.class);
-            // 修复：实体字段 materialId，不是 rawMaterialId
+            WorkOrderMaterialVO mVo = new WorkOrderMaterialVO();
+            // 手动映射字段（实体字段与VO字段名称不一致）
+            mVo.setId(raw.getId());
+            mVo.setRawMaterialId(raw.getMaterialId());
+            mVo.setRequireQty(raw.getPlanQty());
+            mVo.setPickQty(raw.getActualQty());
+            mVo.setUnitCost(raw.getUnitCost());
+            mVo.setTotalCost(raw.getTotalCost());
+            mVo.setPickStatus(raw.getStatus());
+            
+            // 原料信息
             BasMaterial rawMat = basMaterialMapper.selectById(raw.getMaterialId());
             if (rawMat != null) {
                 mVo.setRawMaterialName(rawMat.getMaterialName());
                 mVo.setRawMaterialCode(rawMat.getMaterialCode());
             }
-            // 修复：实体字段 status，无 pickStatus
+            
+            // 状态文本
             mVo.setPickStatusText(raw.getStatus() == 0 ? "未领料" : "已领料");
             return mVo;
         }).collect(Collectors.toList());

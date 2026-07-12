@@ -14,9 +14,7 @@ public class MaterialStockSummaryVO {
 
     private BigDecimal currentStock;
     private BigDecimal lockedStock;
-    private BigDecimal availableStock;
     private BigDecimal safetyStock;
-    private BigDecimal avgCost;
 
     private BigDecimal totalInQty;
     private BigDecimal totalOutQty;

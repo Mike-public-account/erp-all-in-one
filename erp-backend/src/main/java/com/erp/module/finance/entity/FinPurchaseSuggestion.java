@@ -1,14 +1,13 @@
 package com.erp.module.finance.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
-import com.erp.common.entity.BaseEntity;
 import lombok.Data;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Data
 @TableName("fin_purchase_suggestion")
-public class FinPurchaseSuggestion extends BaseEntity {
+public class FinPurchaseSuggestion {
     @TableId(type = IdType.AUTO)
     private Long id;
 

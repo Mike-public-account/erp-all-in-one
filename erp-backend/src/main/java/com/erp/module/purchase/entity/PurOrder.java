@@ -22,6 +22,8 @@ public class PurOrder extends BaseEntity {
 
     private BigDecimal totalAmount;
 
+    private BigDecimal freightAmount;
+
     private LocalDateTime estimatedArrivalTime;
 
     private LocalDateTime timeoutTime;

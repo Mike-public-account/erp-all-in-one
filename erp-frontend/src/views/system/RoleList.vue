@@ -105,10 +105,10 @@ async function openAssignPerm(row) {
 
 async function handleAssignPerm() {
   if (!treeRef.value) return
+  // 保存所有被勾选的节点（包括父节点和叶子节点）
+  // 父节点对应菜单级权限（如 sales:order:list），必须保存才能让菜单显示
   const allChecked = treeRef.value.getCheckedKeys()
-  const leafIds = collectLeafIds(permTree.value)
-  const finalIds = allChecked.filter(id => leafIds.includes(id))
-  await assignPermissions(currentRoleId.value, finalIds)
+  await assignPermissions(currentRoleId.value, allChecked)
   ElMessage.success('分配成功')
   permVisible.value = false
 }
@@ -147,8 +147,10 @@ onMounted(refresh)
         <el-table-column prop="createTime" label="创建时间" min-width="160" />
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
-            <el-button v-permission="'system:role:assign'" link type="primary" @click="openAssignPerm(row)">分配权限</el-button>
-            <el-button v-permission="'system:role:delete'" link type="danger" @click="handleDelete(row)">删除</el-button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap">
+              <el-button v-permission="'system:role:assign'" size="small" type="primary" @click="openAssignPerm(row)">分配权限</el-button>
+              <el-button v-permission="'system:role:delete'" size="small" type="danger" @click="handleDelete(row)">删除</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>

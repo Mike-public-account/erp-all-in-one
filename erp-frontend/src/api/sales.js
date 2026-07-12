@@ -25,6 +25,10 @@ export function shipOrder(id, warehouseId) {
   return request.put(`${BASE}/${id}/ship`, null, { params: { warehouseId } })
 }
 
+export function shipOrderFull(data) {
+  return request.post(`${BASE}/ship`, data)
+}
+
 export function paymentOrder(id, data) {
   return request.put(`${BASE}/${id}/payment`, data)
 }

@@ -33,7 +33,16 @@ public class InventoryController {
         IPage<BasMaterial> data = stockService.pageStock(page, dto);
         return R.ok(data);
     }
-
+    /**
+     * 库存流水分页查询（页面下拉筛选物料用）
+     */
+    @GetMapping("/record/page")
+    @RequirePermission("inventory:record:list")
+    public R<IPage<InvStockRecord>> stockRecordPage(StockQueryDTO dto) {
+        Page<InvStockRecord> page = new Page<>(dto.getPageNum(), dto.getPageSize());
+        IPage<InvStockRecord> data = stockService.pageRecord(page, dto);
+        return R.ok(data);
+    }
     /** 物料库存流水 */
     //TODO 这里路径会冲突么
     @GetMapping("/record/{materialId}")
@@ -54,7 +63,7 @@ public class InventoryController {
 
     /** 库存预警（可用库存<安全库存） */
     @GetMapping("/warning")
-    @RequirePermission("inventory:stock:warning")
+    @RequirePermission("inventory:warning:list")
     public R<List<BasMaterial>> stockWarning() {
         List<BasMaterial> warningList = stockService.getWarningMaterial();
         return R.ok(warningList);

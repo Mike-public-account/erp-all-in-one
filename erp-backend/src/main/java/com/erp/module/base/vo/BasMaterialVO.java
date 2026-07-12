@@ -3,6 +3,12 @@ package com.erp.module.base.vo;
 import lombok.Data;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * 物料价格趋势VO
+ */
+
 
 @Data
 public class BasMaterialVO {
@@ -15,11 +21,12 @@ public class BasMaterialVO {
     private Long categoryId;
     private BigDecimal currentStock;
     private BigDecimal lockedStock;
-    private BigDecimal availableStock;
     private BigDecimal safetyStock;
-    private BigDecimal avgCost;
-    private BigDecimal lastPurchasePrice;
     private Integer status;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
+
+    private List<BasMaterialSupplierVO> supplierList;
+
+    private BigDecimal avgSupplyPrice;
 }

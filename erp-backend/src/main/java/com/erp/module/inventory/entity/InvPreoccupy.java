@@ -1,14 +1,13 @@
 package com.erp.module.inventory.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
-import com.erp.common.entity.BaseEntity;
 import lombok.Data;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Data
 @TableName("inv_preoccupy")
-public class InvPreoccupy extends BaseEntity {
+public class InvPreoccupy {
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -27,5 +26,13 @@ public class InvPreoccupy extends BaseEntity {
     private Long refId;
 
     private LocalDateTime timeoutTime;
+
+    @TableField(fill = FieldFill.INSERT)
+    private LocalDateTime createTime;
+
     private LocalDateTime releaseTime;
+
+    @TableField("operator_id")
+    private Long operatorId;
+
 }

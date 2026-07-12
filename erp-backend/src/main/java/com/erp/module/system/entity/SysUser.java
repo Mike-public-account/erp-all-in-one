@@ -28,4 +28,7 @@ public class SysUser extends BaseEntity {
     private LocalDateTime lastLoginTime;
 
     private String lastLoginIp;
+
+    @TableLogic(value = "0", delval = "1")
+    private Integer isDeleted;
 }
